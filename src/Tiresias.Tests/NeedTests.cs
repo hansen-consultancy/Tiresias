@@ -214,9 +214,9 @@ public class NeedMatcherTests
     }
 
     [Test]
-    public void An_untrusted_tool_ranks_what_stays_out_of_your_account_above_what_runs_as_you() =>
+    public void An_untrusted_tool_ranks_a_throwaway_sandbox_above_what_keeps_its_state() =>
         Assert.That(NeedCatalog.Rank(NeedCatalog.Find("untrusted-tool"), new NeedFacts(HasBroker: false)).Select(r => r.Option.Id),
-            Is.EqualTo(new[] { "windows-sandbox", "hyper-v-vm", "separate-account", "sandboxie" }));
+            Is.EqualTo(new[] { "windows-sandbox", "hyper-v-vm", "separate-account" }));
 
     [TestCase("")]
     [TestCase("   ")]

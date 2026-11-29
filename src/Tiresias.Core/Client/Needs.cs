@@ -128,7 +128,7 @@ public static class NeedCatalog
                     "The token is readable by anything running as you, and used unrecorded."),
             ]),
         // Positions here say what the tool can reach of yours, not where a key sits: it holds none of
-        // your secrets (E1) unless it runs as you; control is how you decide what it is given.
+        // your secrets (E1); control is how you decide what it is given.
         new("untrusted-tool", "Run a tool whose plugins I don't fully trust",
             ["untrusted", "plugin", "plugins", "extension", "extensions", "driver", "drivers", "sandbox", "isolate", "isolation"],
             [
@@ -143,10 +143,6 @@ public static class NeedCatalog
                     "Run the tool as a standard local account (runas): it can't read your profile, Credential Manager, user secrets or signed-in CLIs.",
                     new(Exposure.NothingToCopy, Control.Silent), new FollowGuide("A separate Windows account"),
                     "Whatever that account is given, the network or docker-users for instance, the tool uses unasked."),
-                new("sandboxie", "Sandboxie-Plus",
-                    "Runs the tool as you in a box that redirects its writes and can block reads of chosen folders and its network.",
-                    Position.Plaintext, new FollowGuide("Sandboxie-Plus"),
-                    "It still runs as you: anything your rules don't block stays readable, and its kernel driver is one more thing to trust."),
             ]),
     ];
 

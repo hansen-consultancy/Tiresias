@@ -342,7 +342,7 @@ asking for credentials.
 
 A Windows desktop tool that loads other people's code, such as LINQPad with its drivers and NuGet
 references or an IDE with its extensions, can't move into a container. For it, `tir advise`
-("untrusted plugins") lists four ways, strongest first:
+("untrusted plugins") lists three ways, strongest first, all built into Windows:
 
 - **Windows Sandbox**: a throwaway VM that sees only the folders shared for that run. Everything
   resets on close, licence and caches included, so it suits a tool tried once better than one used
@@ -354,14 +354,12 @@ references or an IDE with its extensions, can't move into a container. For it, `
   instantly. It still reaches the network and anything that account is given; leave it out of
   `docker-users`, or the Docker pipe hands it every container. The tool keeps its own settings
   and saved connections there, so passwords for it belong in that account.
-- **Sandboxie-Plus**: runs the tool as the user in a box that redirects writes and can block
-  reads of chosen folders and the network. Finer-grained, but anything its rules miss stays
-  readable, and its kernel driver is one more thing to trust.
 
 The positions in that need say what the tool can reach of the user's, not where a key sits: the
-first three keep every secret out of its reach (E1), and differ in how what it is given is
-decided; Sandboxie stays E5/C3 because it runs as the user. Tiresias doesn't create the account or
-wrap the tool: that changes the system, and is a product of its own.
+three keep every secret out of its reach (E1), and differ in how what it is given is decided.
+Third-party sandboxes that still run the tool as the user are left out: they would rank below all
+three, and naming one reads as an endorsement. Tiresias doesn't create the account or wrap the
+tool: that changes the system, and is a product of its own.
 
 ## Field notes
 
