@@ -78,7 +78,7 @@ sealed class SvcProxy(BrokerState state, IHttpClientFactory clients, RavenClient
             body = buffered;
         }
 
-        var (allowed, refusal) = state.Authorize(authorization, service, new BrokeredRequest(request.Method, pathAndQuery ?? "", length), Observed(context));
+        var (allowed, refusal) = state.Authorize(authorization, service, new BrokeredRequest(request.Method, pathAndQuery ?? "", length), Observed(context), raven);
         if (refusal is not null)
         {
             await Results.Json(new RefusalBody(refusal.Reason, refusal.ElevationNeeded), statusCode: refusal.Status).ExecuteAsync(context);
@@ -165,7 +165,7 @@ sealed class SvcProxy(BrokerState state, IHttpClientFactory clients, RavenClient
     /// </summary>
     async Task TunnelAsync(HttpContext context, string instance, string? pathAndQuery, string? authorization)
     {
-        var (allowed, refusal) = state.Authorize(authorization, instance, new BrokeredRequest(WebSocketMethod, pathAndQuery ?? "", 0), Observed(context));
+        var (allowed, refusal) = state.Authorize(authorization, instance, new BrokeredRequest(WebSocketMethod, pathAndQuery ?? "", 0), Observed(context), raven: true);
         if (refusal is not null)
         {
             await Results.Json(new RefusalBody(refusal.Reason, refusal.ElevationNeeded), statusCode: refusal.Status).ExecuteAsync(context);

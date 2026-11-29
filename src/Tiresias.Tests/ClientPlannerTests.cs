@@ -60,6 +60,7 @@ public class ExecPlanTests
             new(Svc("llm-prod", "https://llm.example/"), "tirph_llm"),
             new(Svc("appdb", "mssql://db.example/AppDb"), "tirph_db"),
             new(Svc("gh", "https://api.github.com/"), "ghs_installation"),
+            new(Svc("orders", "https://raven.example/"), "tirph_orders") { Raven = true },
         ], Forwarder);
 
         Assert.That(env, Is.EqualTo(new Dictionary<string, string>
@@ -70,6 +71,8 @@ public class ExecPlanTests
             ["GITHUB_TOKEN"] = "ghs_installation",
             ["LLM_PROD_BASE_URL"] = "http://127.0.0.1:7781/svc/llm-prod",
             ["LLM_PROD_TOKEN"] = "tirph_llm",
+            ["ORDERS_BASE_URL"] = "http://127.0.0.1:7781/raven/orders",
+            ["ORDERS_TOKEN"] = "tirph_orders",
         }));
     }
 

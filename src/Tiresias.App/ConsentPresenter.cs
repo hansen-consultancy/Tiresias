@@ -50,7 +50,7 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
                 Text.Format("Consent_Environment_ListLabel", request.Keys.Count),
                 request.Keys,
                 Text.Format("Consent_Configuration_Note", request.Folder),
-                AllowSession: true)
+                AllowSession: false)
             : new ConsentView(
                 Heading(request.UserSecretsId, request.Executable),
                 request.Executable,

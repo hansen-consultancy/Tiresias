@@ -22,7 +22,7 @@ public sealed record SqlClassification(string? Reason)
 /// a second statement must start with a keyword, and every keyword that can start one is denied
 /// except SELECT and WITH, whose second top-level occurrence is refused.</para>
 /// <para>It is a guard against accidents and a careless agent, not the boundary. The boundary is
-/// the temporary login's role (<c>tir_read</c> = <c>db_datareader</c>), and the broker also runs a
+/// the temporary login's <c>tir_read</c> role on application schemas, and the broker also runs a
 /// read in a transaction it rolls back.</para>
 /// </remarks>
 public static class SqlReadClassifier

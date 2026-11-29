@@ -41,10 +41,14 @@ public static class RavenSetupPlanner
     /// may use goes through it).
     /// </summary>
     public static RavenSetupInput? Recognize(Service service) =>
-        service is { Upstream.Scheme: "https", Grants: [{ Name: GrantName, IssuesLogins: false } grant] }
-            && grant.SecretSlug == $"{service.Slug}-certificate"
+        service.Grants is [var grant] && IsCertificateGrant(service, grant)
             ? new(service.Slug, service.Upstream.GetLeftPart(UriPartial.Authority), "", grant.Rule.Methods.Contains("WEBSOCKET"))
             : null;
+
+    /// <summary>Only fields in this secret's policy binding identify its setup grant; other grants cannot reclassify it.</summary>
+    public static bool IsCertificateGrant(Service service, Grant grant) =>
+        service.Upstream.Scheme == Uri.UriSchemeHttps && grant is { Name: GrantName, IssuesLogins: false }
+        && grant.SecretSlug == $"{service.Slug}-certificate";
 
     public static RavenSetupPlan Plan(RavenSetupInput input, VaultDocument vault)
     {

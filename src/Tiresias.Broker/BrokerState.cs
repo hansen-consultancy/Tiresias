@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Tiresias.Access;
 using Tiresias.Audit;
@@ -20,7 +21,11 @@ public sealed record SignedLeaseOffer(LeaseOffer Offer, byte[] Signature);
 
 public sealed record SealResult(IReadOnlyList<string> Accepted, IReadOnlyList<string> Rejected);
 
-public sealed record MintedPlaceholder(string Token, DateTimeOffset ExpiresAt);
+public sealed record MintedPlaceholder(string Token, DateTimeOffset ExpiresAt)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Raven { get; init; }
+}
 
 /// <summary>What <see cref="BrokerState.ReplaceVault"/> did with a vault that changed on disk.</summary>
 /// <param name="Unleased">Secrets of the open lease that have no DEK now, for the Keyring to seal; empty without a lease.</param>
@@ -68,7 +73,8 @@ public sealed class BrokerState : IDisposable
     readonly TimeProvider time;
     readonly PlaceholderRegistry placeholders;
     readonly Lock gate = new();
-    readonly Dictionary<string, byte[]> deks = [];
+    sealed record LeasedKey(byte[] Dek, bool Certificate);
+    readonly Dictionary<string, LeasedKey> deks = [];
 
     Lease? lease;
     Key? leaseKey;
@@ -172,7 +178,7 @@ public sealed class BrokerState : IDisposable
                 return (null, new(409, "approval-key-mismatch"));
             }
 
-            var accepted = new Dictionary<string, byte[]>();
+            var accepted = new Dictionary<string, LeasedKey>();
             var rejected = new List<string>();
             try
             {
@@ -180,24 +186,24 @@ public sealed class BrokerState : IDisposable
                 {
                     var secret = vault.FindSecret(slug);
                     var dek = secret is null ? null : SealedBox.Open(leaseKey!, box, LeaseOffer.DekContext(leaseId, slug, approvalKey));
-                    if (dek is null || !Opens(secret!, dek, vault))
+                    if (dek is null || Authenticate(secret!, dek, vault) is not { } key)
                     {
                         if (dek is not null)
                             Array.Clear(dek);
                         rejected.Add(slug);
                         continue;
                     }
-                    accepted.Add(slug, dek);
+                    accepted.Add(slug, key);
                 }
                 if (marks is not null)
                     RaiseHighWater(accepted.Keys.Select(slug => vault.FindSecret(slug)!));
                 if (accepted.Count > 0)
                     this.approvalKey ??= PublicKey.Import(SignatureAlgorithm.Ed25519, approvalKey, KeyBlobFormat.RawPublicKey);
-                foreach (var (slug, dek) in accepted)
+                foreach (var (slug, key) in accepted)
                 {
                     if (deks.Remove(slug, out var old))
-                        Array.Clear(old);
-                    deks[slug] = dek;
+                        Array.Clear(old.Dek);
+                    deks[slug] = key;
                 }
                 var result = new SealResult(accepted.Keys.ToArray(), rejected.ToArray());
                 accepted.Clear(); // The live lease owns these keys now.
@@ -205,8 +211,8 @@ public sealed class BrokerState : IDisposable
             }
             finally
             {
-                foreach (var dek in accepted.Values)
-                    Array.Clear(dek);
+                foreach (var key in accepted.Values)
+                    Array.Clear(key.Dek);
             }
         }
     }
@@ -249,8 +255,8 @@ public sealed class BrokerState : IDisposable
                 .Where(d => vault.FindSecret(d.Key) is { PolicyHash: not null } current
                     && next.FindSecret(d.Key) is { } incoming
                     && SameCiphertext(current, incoming)
-                    && Opens(current, d.Value, vault)
-                    && !Opens(incoming, d.Value, next))
+                    && Authenticate(current, d.Value.Dek, vault) is not null
+                    && Authenticate(incoming, d.Value.Dek, next) is null)
                 .Select(d => d.Key)
                 .ToArray();
             if (unapproved.Length > 0)
@@ -260,24 +266,26 @@ public sealed class BrokerState : IDisposable
                 return new([], unapproved);
             }
 
-            var authenticated = new List<SealedSecret>();
+            var authenticated = new List<(SealedSecret Secret, LeasedKey Key)>();
             var dropped = new List<string>();
-            foreach (var (slug, dek) in deks)
+            foreach (var (slug, leased) in deks)
             {
-                if (next.FindSecret(slug) is { } secret && Opens(secret, dek, next))
-                    authenticated.Add(secret);
+                if (next.FindSecret(slug) is { } secret && Authenticate(secret, leased.Dek, next) is { } key)
+                    authenticated.Add((secret, key));
                 else
                     dropped.Add(slug);
             }
             if (marks is not null)
-                RaiseHighWater(authenticated);
+                RaiseHighWater(authenticated.Select(a => a.Secret));
             else if (currentLease is not null)
                 RaiseHighWater(next.Secrets);
             foreach (var slug in dropped)
             {
-                Array.Clear(deks[slug]);
+                Array.Clear(deks[slug].Dek);
                 deks.Remove(slug);
             }
+            foreach (var (secret, key) in authenticated)
+                deks[secret.Slug] = key;
             RetireChangedServices(next);
             vault = next;
             return new(currentLease is null ? [] : next.Secrets.Where(s => !deks.ContainsKey(s.Slug)).Select(s => s.Slug).ToArray(), []);
@@ -371,7 +379,10 @@ public sealed class BrokerState : IDisposable
             var placeholder = placeholders.Resolve(token, current.Id).Placeholder!;
             audit.Append(new(AuditKind.Mint, current.Id, request.Consumer, service.Slug, request.Ceiling,
                 Reason: request.Purpose, Token: AuditLog.TokenRef(placeholder.TokenHash), Process: request.ObservedProcess));
-            return (new(token, placeholder.ExpiresAt), null);
+            var reachable = Consent.Reachable(service, request.Ceiling);
+            var raven = reachable.Count > 0 && reachable.All(g =>
+                RavenSetupPlanner.IsCertificateGrant(service, g) || deks.GetValueOrDefault(g.SecretSlug) is { Certificate: true });
+            return (new MintedPlaceholder(token, placeholder.ExpiresAt) { Raven = raven }, null);
         }
     }
 
@@ -435,9 +446,9 @@ public sealed class BrokerState : IDisposable
             if (grant.RequiresElevation && !current.ActiveElevations(serviceSlug, now).Contains(grant.Name))
                 return (null, Refuse(record, 403, "elevation-required", grant.Name));
             var secret = vault.FindSecret(grant.SecretSlug);
-            if (secret is null || !deks.TryGetValue(grant.SecretSlug, out var dek))
+            if (secret is null || !deks.TryGetValue(grant.SecretSlug, out var key))
                 return (null, Refuse(record, 503, "secret-not-leased"));
-            if (Open(secret, dek, vault) is not { } value)
+            if (Open(secret, key.Dek, vault) is not { } value)
                 return (null, !PolicyBinding.Allows(vault, secret) ? Refuse(record, 403, "policy-not-approved") : Refuse(record, 500, "secret-unreadable"));
             return (new AllowedRequest(audit, record with { Kind = kind }, service, grant, value, current.HardCapAt), null);
         }
@@ -475,7 +486,10 @@ public sealed class BrokerState : IDisposable
     /// </summary>
     /// <param name="authorization">The request's <c>Authorization</c> header, expected <c>Bearer tirph_…</c>.</param>
     /// <param name="observedProcess">What the forwarder reported in <see cref="ForwarderHeaders.ObservedProcess"/>; recorded, never decided on.</param>
-    public (AllowedRequest? Allowed, Refusal? Refusal) Authorize(string? authorization, string serviceSlug, BrokeredRequest request, string? observedProcess = null)
+    public (AllowedRequest? Allowed, Refusal? Refusal) Authorize(string? authorization, string serviceSlug, BrokeredRequest request, string? observedProcess = null) =>
+        Authorize(authorization, serviceSlug, request, observedProcess, raven: false);
+
+    internal (AllowedRequest? Allowed, Refusal? Refusal) Authorize(string? authorization, string serviceSlug, BrokeredRequest request, string? observedProcess, bool raven)
     {
         var token = ParseBearer(authorization);
         var record = new AuditRecord(AuditKind.Deny, Service: serviceSlug, Method: request.Method, Path: PathOnly(request.PathAndQuery),
@@ -507,9 +521,12 @@ public sealed class BrokerState : IDisposable
 
             record = record with { Grant = grant.Name };
             var secret = vault.FindSecret(grant.SecretSlug);
-            if (secret is null || !deks.TryGetValue(grant.SecretSlug, out var dek))
+            if (secret is null || !deks.TryGetValue(grant.SecretSlug, out var key))
                 return Deny(503, "secret-not-leased");
-            if (Open(secret, dek, vault) is not { } value)
+            var certificate = key.Certificate || RavenSetupPlanner.IsCertificateGrant(service, grant);
+            if (raven != certificate || (raven && service.Upstream.Scheme != Uri.UriSchemeHttps))
+                return Deny(403, "wrong-credential-route");
+            if (Open(secret, key.Dek, vault) is not { } value)
                 return !PolicyBinding.Allows(vault, secret) ? Deny(403, "policy-not-approved") : Deny(500, "secret-unreadable");
 
             return (new AllowedRequest(audit, record with { Kind = AuditKind.Allow }, service, grant, value, current.HardCapAt), null);
@@ -565,9 +582,9 @@ public sealed class BrokerState : IDisposable
                 return Deny(403, "not-read-only", detail: classification.Reason);
 
             var secret = vault.FindSecret(grant.SecretSlug);
-            if (secret is null || !deks.TryGetValue(grant.SecretSlug, out var dek))
+            if (secret is null || !deks.TryGetValue(grant.SecretSlug, out var key))
                 return Deny(503, "secret-not-leased");
-            if (Open(secret, dek, vault) is not { } value)
+            if (Open(secret, key.Dek, vault) is not { } value)
                 return !PolicyBinding.Allows(vault, secret) ? Deny(403, "policy-not-approved") : Deny(500, "secret-unreadable");
 
             var allow = record with { Kind = AuditKind.Allow, Reason = classification is null ? "login" : classification.IsRead ? "select" : "statement" };
@@ -645,7 +662,7 @@ public sealed class BrokerState : IDisposable
     internal IReadOnlyList<byte[]> LeasedDeks()
     {
         lock (gate)
-            return deks.Values.ToArray();
+            return deks.Values.Select(key => key.Dek).ToArray();
     }
 
     public void Dispose()
@@ -681,8 +698,8 @@ public sealed class BrokerState : IDisposable
     void EndLease(string reason)
     {
         var id = lease!.Id;
-        foreach (var dek in deks.Values)
-            Array.Clear(dek);
+        foreach (var key in deks.Values)
+            Array.Clear(key.Dek);
         deks.Clear();
         leaseKey?.Dispose();
         leaseKey = null;
@@ -710,15 +727,23 @@ public sealed class BrokerState : IDisposable
     /// policy other than <paramref name="policy"/>. An unbound secret's DEK is kept, so the secret
     /// serves as soon as migration binds it (same DEK); using it is refused until then.
     /// </summary>
-    static bool Opens(SealedSecret secret, byte[] dek, VaultDocument policy)
+    static LeasedKey? Authenticate(SealedSecret secret, byte[] dek, VaultDocument policy)
     {
         if (secret.PolicyHash is not null && !PolicyBinding.Allows(policy, secret))
-            return false;
+            return null;
         var value = SecretEnvelope.Open(secret, dek);
         if (value is null)
-            return false;
-        Array.Clear(value);
-        return true;
+            return null;
+        try
+        {
+            // The authenticated value determines its transport even for older, hand-authored
+            // vaults with arbitrary grant names and no credential type on disk.
+            return new(dek, RavenClients.IsCertificate(value));
+        }
+        finally
+        {
+            Array.Clear(value);
+        }
     }
 
     static string? ParseBearer(string? authorization)

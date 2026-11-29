@@ -18,6 +18,18 @@ its section below.
   Sandbox, a Hyper-V VM, a process container (Microsoft's MXC) and a separate Windows account,
   strongest first, each saying what it still lets the tool reach.
 
+### Security
+
+- SQL Server application grants now exclude the broker's lease records. Existing installations
+  need to apply the updated setup script to each target database. [SQL Server upgrade instructions](docs/databases.md#sql-server-for-applications)
+- The broker keeps RavenDB client certificates on the certificate-authenticated route. `tir exec`
+  gives a RavenDB client the URL for that route.
+- HTTP and RavenDB grants reject noncanonical path escapes before selecting a credential. Write
+  unreserved characters literally and use uppercase hexadecimal digits for necessary path escapes.
+- Each .NET process asking for sealed environment variables now needs fresh consent. Several
+  applications can run under the same executable, and the folder in the dialog is supplied by
+  the requesting application.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added

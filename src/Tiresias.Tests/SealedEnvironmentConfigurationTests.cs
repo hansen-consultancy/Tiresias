@@ -65,7 +65,7 @@ public class ConfigurationDeliveryTests
 
 public class EnvironmentLoadTests
 {
-    const string Exe = @"C:\apps\shop.exe";
+    const string Exe = @"C:\runtime\dotnet.exe";
     static readonly X25519KeyWrapper Hello = X25519KeyWrapper.ForKey("hello", Key.Create(KeyAgreementAlgorithm.X25519));
 
     string root = "";
@@ -146,17 +146,24 @@ public class EnvironmentLoadTests
         Assert.That(screen.Shown, Is.Empty);
     }
 
-    [Test]
-    public async Task Allowed_for_the_session_hands_over_only_the_marked_variables_and_does_not_ask_again()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task A_shared_host_needs_fresh_configuration_consent_for_each_application(bool sameRequestedFolder)
     {
         Seal(Marked);
+        // An older prompt can still return this answer.
         screen.Answers.Enqueue(ConsentAnswer.AllowForSession);
+        screen.Answers.Enqueue(ConsentAnswer.Deny);
         var first = await Load();
         Assert.That(Values(first), Is.EqualTo(new Dictionary<string, string> { ["Payments__ApiKey"] = "test-value" }));
         Assert.That(screen.Shown.Single().Folder, Is.EqualTo(app));
         Assert.That(screen.Shown.Single().IsEnvironment, Is.True);
-        Assert.That(Values(await Load()), Has.Count.EqualTo(1));
-        Assert.That(screen.Shown, Has.Count.EqualTo(1));
+
+        var requested = sameRequestedFolder ? app : Path.Combine(root, "another-app");
+        var second = await Load(requested);
+        Assert.That(second.Status, Is.EqualTo(AgentStatus.Denied));
+        Assert.That(second.Json, Is.Null);
+        Assert.That(screen.Shown.Select(s => s.Folder), Is.EqualTo(new[] { app, requested }));
     }
 
     [Test]

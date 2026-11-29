@@ -237,9 +237,8 @@ public sealed class UserSecretsService : IDisposable
     /// <summary>
     /// A .NET app asking for the sealed variables marked for configuration. Nothing sealed, or
     /// nothing marked for its folder, is an empty answer with no prompt, not even to unlock: most
-    /// apps on this machine ask and get nothing. Otherwise the same screen, memory and program checks
-    /// as a sealed user-secrets file, remembered by the variables and where each comes from, so a new
-    /// variable or a folder override asks again.
+    /// apps on this machine ask and get nothing. Each delivery needs fresh consent: the pipe identifies
+    /// the host executable, which can run many apps, and the requesting program supplies the folder.
     /// </summary>
     async Task<AgentReply> HandleEnvironmentAsync(AgentRequest request, string? caller, CancellationToken ct)
     {
@@ -268,7 +267,7 @@ public sealed class UserSecretsService : IDisposable
         if (wanted.Count == 0)
             return none;
         var terms = wanted.Select(v => new EnvironmentVariableAccess(v.Variable.Name, v.Folder).Describe()).ToArray();
-        var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, terms, request.SecretsDirectory), string.Join('\n', terms), policy.Scope, ct);
+        var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, terms, request.SecretsDirectory), "", policy.Scope, ct);
         if ((await checkProgram(caller, ct)).RefusalSince(policy) is { } changed)
             return Refuse(changed);
         if (answer == ConsentAnswer.Deny)
@@ -325,9 +324,11 @@ public sealed class UserSecretsService : IDisposable
             // The user may have allowed this program for the session while this request waited.
             if ((await checkProgram(consent.Executable, linked.Token)).RefusalSince(new(revision)) is { } refusal)
                 return (ConsentAnswer.Deny, refusal);
-            if (Memory.IsAllowed(consent.Executable, consent.UserSecretsId, time.GetUtcNow(), scope, revision))
+            if (!consent.IsEnvironment && Memory.IsAllowed(consent.Executable, consent.UserSecretsId, time.GetUtcNow(), scope, revision))
                 return (ConsentAnswer.AllowOnce, "allowed for this session");
             var answer = await prompt.AskAsync(consent, linked.Token);
+            if (consent.IsEnvironment && answer == ConsentAnswer.AllowForSession)
+                answer = ConsentAnswer.AllowOnce;
             if (answer == ConsentAnswer.AllowForSession)
                 Memory.Remember(consent.Executable, consent.UserSecretsId, time.GetUtcNow() + SessionLength, scope, revision);
             return answer switch

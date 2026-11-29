@@ -1,5 +1,5 @@
 /*
-    Tiresias failsafe: a SQL Agent job that drops expired and orphaned tir_% logins every 5 minutes
+    Tiresias failsafe: a SQL Agent job that drops expired Tiresias logins every 5 minutes
     (PRD 999, phase 2). The broker drops a lease's logins itself at lease end (tir.EndLease); this job
     covers a broker that died mid-lease, so a temporary login never outlives its expiry by more than
     one run.
@@ -25,7 +25,7 @@ IF EXISTS (SELECT 1 FROM dbo.sysjobs WHERE name = @Job)
 
 EXEC dbo.sp_add_job
     @job_name = @Job,
-    @description = N'Drops expired and orphaned Tiresias tir_% logins. See tools/Tiresias.Broker/sql.',
+    @description = N'Drops expired logins issued by Tiresias. See src/Tiresias.Broker/sql.',
     @owner_login_name = N'sa',
     @enabled = 1;
 

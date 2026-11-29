@@ -70,7 +70,7 @@ static class Exec
                 var connectionString = ExecPlan.LoginGrant(service, ceiling) is { } login
                     ? (await SqlLogin.RequestAsync(service.Slug, login.Name, token)).ConnectionString
                     : null;
-                credentials.Add(new(service, token, connectionString));
+                credentials.Add(new(service, token, connectionString) { Raven = body.TryGetProperty("raven", out var raven) && raven.GetBoolean() });
             }
 
             var start = new ProcessStartInfo(args.Rest[0]) { UseShellExecute = false };

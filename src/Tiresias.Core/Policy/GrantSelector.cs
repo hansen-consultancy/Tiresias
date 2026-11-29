@@ -101,8 +101,6 @@ public static class GrantSelector
 /// </summary>
 public static class PathGuard
 {
-    static readonly string[] EncodedTricks = ["%2e", "%2f", "%5c", "%25", "%00"];
-
     public static bool IsClean(string pathAndQuery)
     {
         if (pathAndQuery.Length == 0 || pathAndQuery[0] != '/')
@@ -113,8 +111,19 @@ public static class PathGuard
 
         if (path.Contains('\\', StringComparison.Ordinal) || path.Contains("//", StringComparison.Ordinal) || path.Any(char.IsControl))
             return false;
-        if (EncodedTricks.Any(t => path.Contains(t, StringComparison.OrdinalIgnoreCase)))
-            return false;
+        for (var escape = path.IndexOf('%', StringComparison.Ordinal); escape >= 0; escape = path.IndexOf('%', escape, StringComparison.Ordinal))
+        {
+            if (!Uri.IsHexEncoding(path, escape)
+                || char.IsAsciiLetterLower(path[escape + 1]) || char.IsAsciiLetterLower(path[escape + 2]))
+                return false;
+
+            // Rules see the wire spelling. RFC 3986 unreserved characters must appear literally,
+            // and each remaining escaped octet has just one spelling (uppercase hex).
+            var decoded = Uri.HexUnescape(path, ref escape); // Advances past this octet.
+            if (char.IsAsciiLetterOrDigit(decoded) || decoded is '-' or '.' or '_' or '~' or '/' or '\\' or '%'
+                || decoded < ' ' || decoded == '\u007f')
+                return false;
+        }
 
         return !path.Split('/').Any(segment => segment is "." or "..");
     }

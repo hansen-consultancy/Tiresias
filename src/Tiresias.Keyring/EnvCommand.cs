@@ -156,7 +156,7 @@ static class EnvCommand
         var service = (File.Exists(path) ? VaultFile.Load(path).FindService(slug) : null)
             ?? throw new UsageException($"No service '{slug}' in the vault. Add it, with the key as its secret (\"Bearer <key>\"): tir service add {slug} --upstream https://api.example.com/v1.");
         if (!PlaceholderMinter.CanStandIn(service))
-            throw new UsageException($"{slug} isn't an https API, so a placeholder can't stand in for its key. Use tir exec {slug} instead.");
+            throw new UsageException($"{slug} doesn't use an HTTPS Authorization header credential. Use tir exec {slug} instead.");
     }
 
     /// <summary>

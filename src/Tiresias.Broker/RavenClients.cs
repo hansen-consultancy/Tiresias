@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Buffers.Text;
+using System.Formats.Asn1;
 using System.Security.Cryptography.X509Certificates;
 
 namespace Tiresias.Broker;
@@ -16,6 +19,32 @@ sealed class RavenClients(RavenHandlerFactory handlers) : IDisposable
     readonly Lock gate = new();
     readonly Dictionary<(string LeaseId, string SecretSlug), (X509Certificate2 Certificate, HttpMessageInvoker Client)> clients = [];
     readonly Dictionary<string, CancellationTokenSource> leases = [];
+
+    /// <summary>Recognizes the outer PKCS#12 structure without importing a key into the OS key store.</summary>
+    internal static bool IsCertificate(ReadOnlySpan<byte> value)
+    {
+        // The DER/BER sequence tag (0x30) always encodes with an initial 'M'.
+        if (!value.TrimStart(" \t\r\n"u8).StartsWith("M"u8))
+            return false;
+        var bytes = new byte[Base64.GetMaxDecodedFromUtf8Length(value.Length)];
+        try
+        {
+            if (Base64.DecodeFromUtf8(value, bytes, out _, out var length) != OperationStatus.Done || length == 0)
+                return false;
+            var pfx = new AsnReader(bytes.AsMemory(0, length), AsnEncodingRules.BER).ReadSequence();
+            // RFC 7292 section 4: a version integer followed by authSafe (a PKCS#7 ContentInfo).
+            pfx.ReadIntegerBytes();
+            return pfx.ReadSequence().ReadObjectIdentifier().StartsWith("1.2.840.113549.1.7.", StringComparison.Ordinal);
+        }
+        catch (AsnContentException)
+        {
+            return false;
+        }
+        finally
+        {
+            Array.Clear(bytes);
+        }
+    }
 
     /// <summary>Cancelled when the lease ends (or the broker stops).</summary>
     public CancellationToken Ending(string leaseId)

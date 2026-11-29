@@ -13,7 +13,7 @@ public enum ConsentAnswer
 /// What a user-secrets consent screen shows: who asks and which keys they would get. Never values.
 /// </summary>
 /// <param name="Executable">Image path of the process on the pipe, as the agent saw it; <c>null</c> when it couldn't tell.</param>
-/// <param name="Folder">Set when an app asks for sealed environment variables (<see cref="IsEnvironment"/>): the folder it runs in.</param>
+/// <param name="Folder">The folder the client requested when asking for sealed environment variables.</param>
 public sealed record UserSecretsConsentRequest(string? Executable, string UserSecretsId, IReadOnlyList<string> Keys, string? Folder = null)
 {
     /// <summary>An app asking for the sealed variables marked for configuration, not for a user-secrets file.</summary>
@@ -23,7 +23,7 @@ public sealed record UserSecretsConsentRequest(string? Executable, string UserSe
     public IReadOnlyList<string> Describe() =>
     [
         $"Program:      {Executable ?? "unknown (the agent could not identify it)"}",
-        IsEnvironment ? $"Folder:       {Folder}" : $"Secrets id:   {UserSecretsId}",
+        IsEnvironment ? $"Requested folder: {Folder}" : $"Secrets id:   {UserSecretsId}",
         $"{(IsEnvironment ? "Variables" : "Keys")} ({Keys.Count}):    {(Keys.Count == 0 ? "none" : string.Join(", ", Keys))}",
     ];
 }

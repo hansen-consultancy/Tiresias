@@ -87,14 +87,17 @@ sealed class TestVault : IDisposable
         ]
     ));
 
-    /// <summary>Adds <c>ravendb</c> (https://a.raven.example), whose only grant, GET anything, presents <paramref name="pfx"/>.</summary>
+    /// <summary>Adds <c>ravendb</c> (https://a.raven.example), whose GET grant presents <paramref name="pfx"/>.</summary>
     /// <param name="changes">The grant also opens WebSockets (the Changes API).</param>
-    public static TestVault CreateWithRaven(byte[] pfx, bool changes = false) => new(tpm =>
-    (
-        [SecretEnvelope.Seal("ravendb-certificate", 1, System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(pfx)), [tpm])],
-        [new Service("ravendb", new Uri("https://a.raven.example/"), [new Grant(RavenSetupPlanner.GrantName, "ravendb-certificate",
-            changes ? new(new HashSet<string> { "GET", "WEBSOCKET" }, [VaultFile.Compile("^/")]) : Rule("GET", "^/"))])]
-    ));
+    public static TestVault CreateWithRaven(byte[] pfx, bool changes = false, string secret = "ravendb-certificate", bool mixed = false) => new(tpm =>
+    {
+        List<Grant> grants = [new(RavenSetupPlanner.GrantName, secret,
+            changes ? new(new HashSet<string> { "GET", "WEBSOCKET" }, [VaultFile.Compile("^/")]) : Rule("GET", "^/"))];
+        if (mixed)
+            grants.Add(new("writer", "llm-write", Rule("POST", "^/")));
+        return ([SecretEnvelope.Seal(secret, 1, System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(pfx)), [tpm])],
+            [new Service("ravendb", new Uri("https://a.raven.example/"), grants)]);
+    });
 
     /// <summary>Stands in for the approval root the Hello wrap derives.</summary>
     readonly byte[] approvalRoot = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);

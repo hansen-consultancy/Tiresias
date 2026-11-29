@@ -49,6 +49,19 @@ The trade-off, stated once: **the app holds a credential**, but one that
 A stolen `secrets.json` or a leaked environment gives nothing; a memory dump of a running app gives
 a login that expires that day.
 
+Setup grants `tir_read` and `tir_write` data access on `dbo` and on existing application schemas
+that contain user tables or views. The `tir` schema is reserved for the broker. New tables in a
+granted schema inherit those permissions. For a schema added later, grant the roles the appropriate
+schema permissions or run setup again after creating its first table or view.
+
+**Upgrading an existing SQL installation.** Pause the scheduled cleanup job and broker access to
+the database, including lease-end calls. Apply the updated SQL setup to each target database.
+Because applications could previously write the lease register, setup removes the old role
+memberships, reconstructs the register from confirmed temporary SQL principals and marks those
+logins expired. Run `EXEC tir.DropExpired` in the updated database, then resume the broker and
+cleanup schedule and obtain fresh leases. New leases record the SQL login SID at issuance and
+use that identity during cleanup.
+
 ### Shape
 
 1. The vault service is the existing one (`mssql://`), with a new grant flag **`login`**: this

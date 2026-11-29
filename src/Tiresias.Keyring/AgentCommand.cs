@@ -80,16 +80,16 @@ static class AgentCommand
             var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             pending = answer;
             Console.WriteLine();
-            Console.WriteLine("A program asks for user secrets (values are never shown):");
+            Console.WriteLine(request.IsEnvironment ? "A program asks for sealed environment variables:" : "A program asks for user secrets (values are never shown):");
             foreach (var line in request.Describe())
                 Console.WriteLine("  " + line);
-            Console.Write("Allow? [o]nce, for this [s]ession, or [N]o: ");
+            Console.Write(request.IsEnvironment ? "Allow? [o]nce or [N]o: " : "Allow? [o]nce, for this [s]ession, or [N]o: ");
             try
             {
                 return (await answer.Task.WaitAsync(ct)).Trim().ToLowerInvariant() switch
                 {
                     "o" or "once" => ConsentAnswer.AllowOnce,
-                    "s" or "session" => ConsentAnswer.AllowForSession,
+                    "s" or "session" when !request.IsEnvironment => ConsentAnswer.AllowForSession,
                     _ => ConsentAnswer.Deny,
                 };
             }

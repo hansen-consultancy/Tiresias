@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -17,6 +18,20 @@ namespace Tiresias.Tests;
 /// </summary>
 public class RavenTlsTests
 {
+    [Test]
+    public void A_pkcs12_envelope_with_an_unfamiliar_version_is_kept_off_the_header_route()
+    {
+        var pfx = new AsnWriter(AsnEncodingRules.DER);
+        using (pfx.PushSequence())
+        {
+            pfx.WriteInteger(4);
+            using (pfx.PushSequence())
+                pfx.WriteObjectIdentifier("1.2.840.113549.1.7.1");
+        }
+        var value = System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(pfx.Encode()));
+        Assert.That(RavenClients.IsCertificate(value), Is.True);
+    }
+
     static byte[] SelfSigned(string name, string usage, bool dnsName)
     {
         using var key = RSA.Create(2048);

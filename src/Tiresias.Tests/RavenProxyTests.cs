@@ -98,7 +98,9 @@ public class RavenProxyTests
             var request = new CertificateRequest("CN=tir-test-client", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             issued = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
         }
-        vault = TestVault.CreateWithRaven(issued.Export(X509ContentType.Pfx), changes);
+        var secret = TestContext.CurrentContext.Test.Properties["Category"].Contains("custom-grant") ? "orders-key" : "ravendb-certificate";
+        var mixed = TestContext.CurrentContext.Test.Properties["Category"].Contains("mixed");
+        vault = TestVault.CreateWithRaven(issued.Export(X509ContentType.Pfx), changes, secret, mixed);
         VaultFile.Save(Path.Combine(dir, "vault.json"), vault.Document);
         device = Key.Create(SignatureAlgorithm.Ed25519);
         raven = new FakeRaven();
@@ -109,7 +111,12 @@ public class RavenProxyTests
             b.UseSetting("Broker:AuditPath", Path.Combine(dir, "audit.jsonl"));
             b.UseSetting("Broker:IdentityKeyPath", Path.Combine(dir, "identity.key"));
             b.UseSetting("Broker:Devices:laptop", Convert.ToBase64String(device.PublicKey.Export(KeyBlobFormat.RawPublicKey)));
-            b.ConfigureTestServices(s => s.AddSingleton<RavenHandlerFactory>(raven.Handler));
+            b.ConfigureTestServices(s =>
+            {
+                s.AddSingleton<RavenHandlerFactory>(raven.Handler);
+                s.AddHttpClient(SvcProxy.ClientName).ConfigurePrimaryHttpMessageHandler(() =>
+                    new FakeHandler((_, _) => throw new AssertionException("Unexpected request to the generic HTTP upstream.")));
+            });
         });
         client = factory.CreateClient();
     }
@@ -137,7 +144,7 @@ public class RavenProxyTests
         return message;
     }
 
-    async Task<string> OpenLeaseAndMint()
+    async Task<string> OpenLeaseAndMint(string service = "ravendb", string? ceiling = null, bool? expectRaven = null)
     {
         var offerJson = await (await client.SendAsync(Signed("/lease/begin"))).Content.ReadFromJsonAsync<JsonElement>();
         var offer = new LeaseOffer(offerJson.GetProperty("leaseId").GetString()!,
@@ -145,8 +152,10 @@ public class RavenProxyTests
             DateTimeOffset.FromUnixTimeSeconds(offerJson.GetProperty("hardCapAt").GetInt64()));
         await client.SendAsync(Signed("/lease/seal", vault.SealBody(offer)));
         var mint = await client.SendAsync(Signed("/placeholder",
-            vault.MintApproval(new("claude:test", null, "ravendb", null, "testing", TimeSpan.FromHours(1)))));
-        return (await mint.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+            vault.MintApproval(new("claude:test", null, service, ceiling, "testing", TimeSpan.FromHours(1)))));
+        var body = await mint.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(body.TryGetProperty("raven", out var route) && route.GetBoolean(), Is.EqualTo(expectRaven ?? (service == "ravendb")));
+        return body.GetProperty("token").GetString()!;
     }
 
     Task<HttpResponseMessage> Get(string path, string? token, string? publicBase = null)
@@ -172,6 +181,35 @@ public class RavenProxyTests
         Assert.That(seen.Authorization, Is.Null);
         Assert.That(raven.Certificates.Single().Thumbprint, Is.EqualTo(issued.Thumbprint));
         Assert.That(raven.Certificates.Single().HasPrivateKey, Is.True);
+    }
+
+    [TestCase]
+    [TestCase(Category = "custom-grant", TestName = "A_certificate_with_a_hand_authored_secret_name_is_refused_on_the_header_route")]
+    public async Task A_certificate_is_refused_on_the_authorization_header_route()
+    {
+        var token = await OpenLeaseAndMint();
+        using var response = await Get("/svc/ravendb/status", token);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(Audit(), Does.Contain("wrong-credential-route"));
+        Assert.That(raven.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task An_http_credential_is_refused_on_the_certificate_route()
+    {
+        var token = await OpenLeaseAndMint("llm");
+        using var response = await Get("/raven/llm/v1/models", token);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That(Audit(), Does.Contain("wrong-credential-route"));
+        Assert.That(raven.Certificates, Is.Empty);
+    }
+
+    [TestCase(null, false, Category = "mixed")]
+    [TestCase(RavenSetupPlanner.GrantName, true, Category = "mixed")]
+    public async Task A_mixed_service_defaults_to_the_header_route_unless_the_ceiling_only_reaches_certificates(string? ceiling, bool expectRaven)
+    {
+        Assert.That(vault.Document.FindService("ravendb")!.Grants, Has.Count.EqualTo(2));
+        await OpenLeaseAndMint(ceiling: ceiling, expectRaven: expectRaven);
     }
 
     [Test]

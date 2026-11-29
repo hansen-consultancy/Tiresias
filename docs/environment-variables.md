@@ -194,10 +194,10 @@ configuration variables**, asked of the app by the app being configured, not by 
   process however often the host rebuilds its sources.
 - **Already in the environment wins:** a name the process already has (a terminal with the hook,
   `tir run`) is not asked for, so there is no second prompt and no surprise override.
-- **Consent:** the dialog names the program (the process on the pipe, by image path), its folder
-  and the variable names. **Allow for this session** is remembered per image path and folder until
-  Tiresias locks, so each F5 doesn't ask again; a rebuilt binary at the same path keeps the answer.
-  Policy (blocked programs, frozen) is checked as for the terminal hook.
+- **Consent:** the dialog shows the executable Windows identified on the pipe, the folder the program
+  requested, and the variable names. Several apps can use the same host executable and request the
+  same folder, so each delivery needs **Allow once**. The provider loads once per process. A new F5
+  run asks again. Policy (blocked programs, frozen) is checked as for the terminal hook.
 - **No agent:** a 300 ms glance, then the app starts without the variables, silently. It never
   waits 60 seconds as sealed user secrets do: an app on a machine without Tiresias would hang at
   every start. A refusal is one line on stderr.

@@ -2,6 +2,7 @@ using Tiresias.Client;
 using Tiresias.Policy;
 using Tiresias.Access;
 using Tiresias.EnvironmentVariables;
+using Tiresias.Vault;
 
 namespace Tiresias.Agent;
 
@@ -16,7 +17,8 @@ public static class PlaceholderMinter
     /// A placeholder can stand in only for an https API the forwarder relays, whose secret is the
     /// key as the Authorization header; a GitHub App mints its own tokens instead.
     /// </summary>
-    public static bool CanStandIn(Service service) => service.Upstream.Scheme == Uri.UriSchemeHttps && !ExecPlan.IsGitHubApp(service);
+    public static bool CanStandIn(Service service) => service.Upstream.Scheme == Uri.UriSchemeHttps && !ExecPlan.IsGitHubApp(service)
+        && (service.Grants.Count == 0 || service.Grants.Any(g => !RavenSetupPlanner.IsCertificateGrant(service, g)));
 
     /// <summary>The vault's services a placeholder can stand in for, by slug.</summary>
     public static IReadOnlyList<string> Services() =>
@@ -44,6 +46,11 @@ public static class PlaceholderMinter
                 new AccessRequest(consumer, observed, placeholder.Service, null, $"{placeholder.Variable} in the environment", Consent.MaxDuration)));
             if (response is not { Ok: true, Body: { } body } || !body.TryGetProperty("token", out var token) || token.GetString() is not { } value)
                 return new(null, response.Describe());
+            if (body.TryGetProperty("raven", out var raven) && raven.GetBoolean())
+            {
+                await client.PostAsync("/placeholder/revoke", new { token = value });
+                return new(null, $"{placeholder.Service} uses a client certificate; use its RavenDB URL instead");
+            }
             return new(value, ExpiresAt: body.TryGetProperty("expiresAt", out var expires) && expires.TryGetDateTimeOffset(out var at) ? at : null);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)

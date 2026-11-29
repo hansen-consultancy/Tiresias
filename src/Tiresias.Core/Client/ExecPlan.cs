@@ -2,12 +2,17 @@ using System.Text;
 using Tiresias.Access;
 using Tiresias.GitHub;
 using Tiresias.Policy;
+using Tiresias.Vault;
 
 namespace Tiresias.Client;
 
 /// <summary>A credential <c>tir exec</c> obtained for one service: a placeholder, or for a GitHub App an installation token.</summary>
 /// <param name="ConnectionString">SQL Server only: the lease's temporary login, when a grant issues logins.</param>
-public sealed record ExecCredential(Service Service, string Value, string? ConnectionString = null);
+public sealed record ExecCredential(Service Service, string Value, string? ConnectionString = null)
+{
+    /// <summary>The broker recognized a RavenDB credential under this placeholder's ceiling.</summary>
+    public bool Raven { get; init; }
+}
 
 /// <summary>
 /// The environment <c>tir exec</c> gives its child. The child sees placeholders and loopback URLs,
@@ -20,14 +25,16 @@ public static class ExecPlan
     /// GitHub (upstream <c>api.github.com</c>): <c>GH_TOKEN</c> and <c>GITHUB_TOKEN</c>. SQL Server
     /// (<c>mssql://</c>): <c>{SLUG}_TOKEN</c> and <c>{SLUG}_SQL_URL</c> (the forwarder's <c>/sql/{slug}</c>),
     /// plus <c>{SLUG}_CONNECTION_STRING</c> when a temporary login was handed out.
-    /// Anything else: <c>{SLUG}_TOKEN</c> and <c>{SLUG}_BASE_URL</c> (the forwarder's <c>/svc/{slug}</c>).
+    /// RavenDB uses <c>/raven/{slug}</c>; other HTTP services use <c>/svc/{slug}</c>.
+    /// Both get <c>{SLUG}_TOKEN</c> and <c>{SLUG}_BASE_URL</c>.
     /// </summary>
     public static IReadOnlyDictionary<string, string> Environment(IEnumerable<ExecCredential> credentials, Uri forwarder)
     {
         var origin = forwarder.GetLeftPart(UriPartial.Authority);
         var env = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (service, value, connectionString) in credentials)
+        foreach (var credential in credentials)
         {
+            var (service, value, connectionString) = credential;
             if (IsGitHubApp(service))
             {
                 env["GH_TOKEN"] = value;
@@ -42,6 +49,8 @@ public static class ExecPlan
                 if (connectionString is not null)
                     env[$"{name}_CONNECTION_STRING"] = connectionString;
             }
+            else if (credential.Raven || RavenSetupPlanner.Recognize(service) is not null)
+                env[$"{name}_BASE_URL"] = $"{origin}/raven/{service.Slug}";
             else
                 env[$"{name}_BASE_URL"] = ServiceUrl(service.Slug, forwarder);
         }

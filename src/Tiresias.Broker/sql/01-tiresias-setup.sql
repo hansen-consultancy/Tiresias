@@ -3,15 +3,16 @@
 
     Run with sqlcmd (SQLCMD mode in SSMS) as a sysadmin, once per instance and target database.
     Nothing in the broker runs this script; it is provisioning, applied by an administrator by hand. It is
-    idempotent: running it again re-creates the procedures and re-signs them, and leaves existing
-    logins, leases and certificates alone.
+    idempotent. For an upgrade, first pause the cleanup job and broker access to this database.
+    Apply this script, then run the updated tir.DropExpired before resuming. The first upgrade
+    expires the old temporary logins. Subsequent runs keep leases and certificates.
 
         sqlcmd -S <host> -E -i 01-tiresias-setup.sql ^
             -v Database="AppDb" ProvisionerPassword="<random>" SigningCertPassword="<random>"
 
     What it builds:
       - tir.Lease: one row per temporary login, with its expiry.
-      - Roles tir_read (db_datareader) and tir_write (db_datareader + db_datawriter). No DDL, ever.
+      - Roles tir_read and tir_write with data access on application schemas. No DDL.
       - tir.BeginLease / tir.EndLease / tir.DropLogins, signed with the certificate tiresias_signing.
         The certificate's copy in master backs the login tiresias_signer, which alone holds
         ALTER ANY LOGIN, ALTER ANY CONNECTION and VIEW SERVER STATE. Module signing gives those
@@ -24,8 +25,7 @@
     principals deliberately start with "tiresias_", not "tir_", so the cleanup job and the logon
     trigger's tir_% pattern never touch them.
 
-    One target database per instance: orphan cleanup only drops tir_% logins whose default database
-    is this one, so a second database with its own tir schema on the same instance stays separate.
+    Each cleanup target must match the issued SID and the database user and role for this lease.
 
     Hardening after setup (optional): ALTER CERTIFICATE tiresias_signing REMOVE PRIVATE KEY in
     $(Database). Nobody can sign another procedure with it after that, but re-running this script
@@ -52,6 +52,9 @@ GO
 ------------------------------------------------------------------------------------------------
 USE [$(Database)];
 GO
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+GO
 IF SCHEMA_ID(N'tir') IS NULL
     EXEC (N'CREATE SCHEMA tir AUTHORIZATION dbo;');
 GO
@@ -59,6 +62,7 @@ IF OBJECT_ID(N'tir.Lease', N'U') IS NULL
     CREATE TABLE tir.Lease
     (
         LoginName sysname      NOT NULL CONSTRAINT PK_tir_Lease PRIMARY KEY,
+        LoginSid  varbinary(85) NOT NULL,
         LeaseId   varchar(32)  NOT NULL,
         GrantName varchar(16)  NOT NULL,
         CreatedAt datetime2(0) NOT NULL,
@@ -72,12 +76,57 @@ IF DATABASE_PRINCIPAL_ID(N'tir_read') IS NULL
 IF DATABASE_PRINCIPAL_ID(N'tir_write') IS NULL
     CREATE ROLE tir_write AUTHORIZATION dbo;
 GO
-IF IS_ROLEMEMBER(N'db_datareader', N'tir_read') = 0
-    ALTER ROLE db_datareader ADD MEMBER tir_read;
-IF IS_ROLEMEMBER(N'db_datareader', N'tir_write') = 0
-    ALTER ROLE db_datareader ADD MEMBER tir_write;
-IF IS_ROLEMEMBER(N'db_datawriter', N'tir_write') = 0
-    ALTER ROLE db_datawriter ADD MEMBER tir_write;
+IF IS_ROLEMEMBER(N'db_datareader', N'tir_read') = 1
+    ALTER ROLE db_datareader DROP MEMBER tir_read;
+IF IS_ROLEMEMBER(N'db_datareader', N'tir_write') = 1
+    ALTER ROLE db_datareader DROP MEMBER tir_write;
+IF IS_ROLEMEMBER(N'db_datawriter', N'tir_write') = 1
+    ALTER ROLE db_datawriter DROP MEMBER tir_write;
+DENY SELECT, INSERT, UPDATE, DELETE ON SCHEMA::tir TO tir_read, tir_write;
+
+-- Include dbo for a new database and each schema already holding application tables or views.
+DECLARE @Schema sysname, @Permissions nvarchar(max);
+DECLARE app_schemas CURSOR LOCAL FAST_FORWARD FOR
+    SELECT s.name FROM sys.schemas AS s
+    WHERE s.name = N'dbo' OR (s.name NOT IN (N'tir', N'sys', N'INFORMATION_SCHEMA', N'guest')
+        AND EXISTS (SELECT 1 FROM sys.objects AS o
+                    WHERE o.schema_id = s.schema_id AND o.type IN ('U', 'V') AND o.is_ms_shipped = 0));
+OPEN app_schemas;
+FETCH NEXT FROM app_schemas INTO @Schema;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @Permissions = N'GRANT SELECT ON SCHEMA::' + QUOTENAME(@Schema) + N' TO tir_read;'
+        + N'GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::' + QUOTENAME(@Schema) + N' TO tir_write;';
+    EXEC (@Permissions);
+    FETCH NEXT FROM app_schemas INTO @Schema;
+END;
+CLOSE app_schemas;
+DEALLOCATE app_schemas;
+GO
+-- Catalog evidence independent of any lease row: a SQL login and its same-name mapped user
+-- in this database, in the role that matches its exact reserved login name.
+CREATE OR ALTER VIEW tir.LeasePrincipal AS
+    SELECT sp.name COLLATE DATABASE_DEFAULT AS LoginName, sp.sid AS LoginSid,
+           id.LeaseId COLLATE DATABASE_DEFAULT AS LeaseId, SUBSTRING(r.name, 5, 16) AS GrantName
+    FROM sys.database_role_members AS m
+    JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
+    JOIN sys.database_principals AS u ON u.principal_id = m.member_principal_id
+    JOIN sys.server_principals AS sp ON sp.sid = u.sid AND sp.name COLLATE DATABASE_DEFAULT = u.name
+    CROSS APPLY (VALUES (PARSENAME(REPLACE(sp.name, N'_', N'.'), 2))) AS id(LeaseId)
+    WHERE sp.type = 'S' AND u.type = 'S' AND sp.default_database_name COLLATE DATABASE_DEFAULT = DB_NAME()
+      AND r.name IN (N'tir_read', N'tir_write')
+      AND LEN(id.LeaseId) BETWEEN 8 AND 32 AND id.LeaseId COLLATE Latin1_General_BIN2 NOT LIKE N'%[^0-9a-f]%'
+      AND sp.name COLLATE Latin1_General_BIN2 = N'tir_' + id.LeaseId + SUBSTRING(r.name, 4, 16);
+GO
+IF COL_LENGTH(N'tir.Lease', N'LoginSid') IS NULL
+BEGIN
+    -- Legacy rows were writable by applications. Neither their identities nor their expiry times
+    -- can be carried forward. Rebuild only from confirmed temporary principals, already expired.
+    DELETE FROM tir.Lease;
+    ALTER TABLE tir.Lease ADD LoginSid varbinary(85) NOT NULL;
+    EXEC (N'INSERT tir.Lease (LoginName, LoginSid, LeaseId, GrantName, CreatedAt, ExpiresAt)
+            SELECT LoginName, LoginSid, LeaseId, GrantName, SYSUTCDATETIME(), SYSUTCDATETIME() FROM tir.LeasePrincipal;');
+END;
 GO
 IF CERT_ID(N'tiresias_signing') IS NULL
     CREATE CERTIFICATE tiresias_signing
@@ -88,9 +137,8 @@ GO
 /*
     tir.DropLogins: kills the sessions of, and drops, temporary logins.
       @LeaseId set:  every login of that lease (lease end).
-      @LeaseId NULL: every expired login, plus every tir_% login defaulting to this database that has
-                     no tir.Lease row at all (left over from a crash between CREATE LOGIN and INSERT,
-                     or a hand-made one). Run by the cleanup job.
+      @LeaseId NULL: every expired login. Login, user, membership and lease row are created in
+                     one transaction, so a broker crash cannot leave a partially issued login.
     Signed, so that it holds the signer's server rights when tir.EndLease calls it (a signature's
     rights do not flow into an unsigned inner module). Not granted to anyone.
 */
@@ -101,31 +149,21 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Doomed TABLE (LoginName sysname PRIMARY KEY);
-    INSERT @Doomed (LoginName)
-    SELECT LoginName FROM tir.Lease
-    WHERE (@LeaseId IS NOT NULL AND LeaseId = @LeaseId)
-       OR (@LeaseId IS NULL AND ExpiresAt <= SYSUTCDATETIME());
-
-    IF @LeaseId IS NULL
-        INSERT @Doomed (LoginName)
-        SELECT sp.name
-        FROM sys.server_principals AS sp
-        WHERE sp.type = 'S'
-          AND sp.name LIKE N'tir[_]%'
-          AND sp.default_database_name = DB_NAME()
-          AND NOT EXISTS (SELECT 1 FROM tir.Lease AS l WHERE l.LoginName = sp.name)
-          AND NOT EXISTS (SELECT 1 FROM @Doomed AS d WHERE d.LoginName = sp.name);
-
-    DECLARE @Login sysname, @Session int, @Sql nvarchar(max);
-    DECLARE doomed CURSOR LOCAL FAST_FORWARD FOR SELECT LoginName FROM @Doomed;
+    DECLARE @Login sysname, @LoginSid varbinary(85), @Session int, @Sql nvarchar(max);
+    DECLARE doomed CURSOR LOCAL STATIC READ_ONLY FOR
+        SELECT p.LoginName, p.LoginSid
+        FROM tir.Lease AS l
+        JOIN tir.LeasePrincipal AS p ON p.LoginSid = l.LoginSid AND p.LoginName = l.LoginName
+                                    AND p.LeaseId = l.LeaseId AND p.GrantName = l.GrantName
+        WHERE (@LeaseId IS NOT NULL AND p.LeaseId = @LeaseId)
+           OR (@LeaseId IS NULL AND l.ExpiresAt <= SYSUTCDATETIME());
     OPEN doomed;
-    FETCH NEXT FROM doomed INTO @Login;
+    FETCH NEXT FROM doomed INTO @Login, @LoginSid;
     WHILE @@FETCH_STATUS = 0
     BEGIN
         -- A login with open sessions can't be dropped, and an open session would outlive the lease.
         DECLARE sessions CURSOR LOCAL FAST_FORWARD FOR
-            SELECT session_id FROM sys.dm_exec_sessions WHERE login_name = @Login AND session_id <> @@SPID;
+            SELECT session_id FROM sys.dm_exec_sessions WHERE original_security_id = @LoginSid AND session_id <> @@SPID;
         OPEN sessions;
         FETCH NEXT FROM sessions INTO @Session;
         WHILE @@FETCH_STATUS = 0
@@ -137,19 +175,18 @@ BEGIN
         CLOSE sessions;
         DEALLOCATE sessions;
 
-        IF DATABASE_PRINCIPAL_ID(@Login) IS NOT NULL
+        BEGIN TRANSACTION;
+        IF EXISTS (SELECT 1 FROM tir.LeasePrincipal WHERE LoginName = @Login AND LoginSid = @LoginSid)
         BEGIN
             SET @Sql = N'DROP USER ' + QUOTENAME(@Login) + N';';
             EXEC (@Sql);
-        END;
-        IF SUSER_ID(@Login) IS NOT NULL
-        BEGIN
             SET @Sql = N'DROP LOGIN ' + QUOTENAME(@Login) + N';';
             EXEC (@Sql);
         END;
-        DELETE tir.Lease WHERE LoginName = @Login;
+        DELETE tir.Lease WHERE LoginName = @Login AND LoginSid = @LoginSid;
+        COMMIT;
 
-        FETCH NEXT FROM doomed INTO @Login;
+        FETCH NEXT FROM doomed INTO @Login, @LoginSid;
     END;
     CLOSE doomed;
     DEALLOCATE doomed;
@@ -204,8 +241,8 @@ BEGIN
         EXEC (@Sql);
         SET @Sql = N'ALTER ROLE ' + QUOTENAME(@Role) + N' ADD MEMBER ' + QUOTENAME(@Login) + N';';
         EXEC (@Sql);
-        INSERT tir.Lease (LoginName, LeaseId, GrantName, CreatedAt, ExpiresAt)
-        VALUES (@Login, @LeaseId, @Grant, @Now, @ExpiresAt);
+        INSERT tir.Lease (LoginName, LoginSid, LeaseId, GrantName, CreatedAt, ExpiresAt)
+        VALUES (@Login, SUSER_SID(@Login), @LeaseId, @Grant, @Now, @ExpiresAt);
     COMMIT;
 END;
 GO
@@ -275,5 +312,7 @@ GRANT VIEW SERVER STATE TO tiresias_signer;';
 EXEC (@Sql);
 GO
 
+COMMIT;
+GO
 PRINT N'Tiresias schema ready in $(Database). Next: 02-tiresias-cleanup-job.sql, then (carefully) 03-tiresias-logon-trigger.sql.';
 GO
