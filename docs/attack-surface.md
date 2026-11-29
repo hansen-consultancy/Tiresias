@@ -365,6 +365,12 @@ references or an IDE with its extensions, can't move into a container. For it, `
     Writing to any of them would let a plugin out. Compiling off the Dev Drive costs it full
     antivirus scanning.
 
+  The GPU stays usable: a local image generator (ComfyUI, CUDA) ran at full speed inside one,
+  ready in seconds where Windows Sandbox took minutes. A tool that serves its own web UI can't be
+  reached by the user's browser, though: Windows drops connections from the host to a listener in
+  the container (MXC lists it as unresolved), so the container has to dial out to a relay on the
+  host instead.
+
   Its isolation-session backend, which runs the tool as a throwaway account, shows no window and
   needs the network fully open, so it doesn't suit a desktop tool yet.
 - **A separate Windows account**: standard and local, the tool started with `runas`. It can't
