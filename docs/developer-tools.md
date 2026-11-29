@@ -114,7 +114,7 @@ filtered, so the tag only decides whether an **Ok** line shows in Passed.
 | Need | Tag |
 |---|---|
 | api-key (placeholder, sealed, the service's identity) | E ⚠ |
-| database, cli-key, cli-sign-in, project-secrets, publish, git | D |
+| database, cli-key, cli-sign-in, project-secrets, publish, git, untrusted-tool | D |
 
 A free-text search that matches a developer need still finds it, with developer tools off. Typing
 "nuget" is a signal on its own: the user asked.
