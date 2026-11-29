@@ -15,8 +15,8 @@ its section below.
   the latest version.
 - **Advice for tools whose plugins you don't trust.** *What do you need?* and `tir advise` have
   **Run a tool whose plugins I don't fully trust** (try "LINQPad" or "untrusted plugins"): Windows
-  Sandbox, a Hyper-V VM and a separate Windows account, strongest first, each saying
-  what it still lets the tool reach.
+  Sandbox, a Hyper-V VM, a process container (Microsoft's MXC) and a separate Windows account,
+  strongest first, each saying what it still lets the tool reach.
 
 ## [0.6.0] - 2026-11-27
 
