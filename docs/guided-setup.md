@@ -132,6 +132,7 @@ first on both axes, the recommended one first with why, the others below with wh
 | Protect this project's secrets | Seal its user secrets, then a finding per key that can go higher |
 | Publish packages from CI | Trusted publishing; else a short-lived key sealed for local pushes |
 | Sign in to git | Git Credential Manager or an SSH key in an agent; else a token sealed for the NuGet/credential plugin |
+| Run a tool whose plugins I don't fully trust | Windows Sandbox; else a Hyper-V VM or a process container (MXC); else a separate Windows account ([§ Isolation](attack-surface.md#isolation)) |
 
 Each option starts the flow that exists today (Set up a SQL Server, Set up a RavenDB, Add a service,
 Environment variables), or, for an E1 option, a short guide: Tiresias holds nothing, so there is nothing

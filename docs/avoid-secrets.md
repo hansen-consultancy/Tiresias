@@ -17,6 +17,7 @@ that could leak from a file, an environment variable or a log.
 | A GitHub token for automation | A **GitHub App** installation token (minted per run, valid one hour; `tir exec` does this) | Scoped to chosen repositories, short-lived |
 | A SQL password in a connection string | **Integrated / Entra ID authentication** where the server supports it | The connection string holds no secret |
 | An API key for a service on the same cloud | **Managed identity** | The platform hands the app a token; nothing to configure |
+| Running a tool whose plugins you don't trust as you (LINQPad drivers and NuGet references, IDE extensions) | Strongest first: **Windows Sandbox** (throwaway, share only the folders it needs); **A Hyper-V VM** that keeps its state; **A process container** (Microsoft's MXC), instant but still you; **A separate Windows account**, standard and local, started with `runas` | Plugin code runs with the tool's rights. Out of your account, it can't read your profile, Credential Manager, user secrets or signed-in CLIs; see [isolation](attack-surface.md#isolation) for what each still reaches |
 | A long-lived API key you must keep | A key with the **narrowest scope and an expiry**, sealed in Tiresias and handed out as a placeholder | Least privilege, and the real key never reaches the program |
 
 ## When a secret is unavoidable

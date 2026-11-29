@@ -179,6 +179,8 @@ public class NeedMatcherTests
     [TestCase("git push", "git")]
     [TestCase("secrets.json", "project-secrets")]
     [TestCase("command-line tool", "cli-key")]
+    [TestCase("LINQPad plugins I don't trust", "untrusted-tool")]
+    [TestCase("sandbox an untrusted extension", "untrusted-tool")]
     public void Finds_the_need(string text, string need) =>
         Assert.That(Needs(text)[0], Is.EqualTo(need));
 
@@ -207,8 +209,14 @@ public class NeedMatcherTests
 
         Assert.That((match.Need.Id, match.Preselect), Is.EqualTo(("database", "sql-lease")));
         Assert.That(NeedMatcher.Match("RavenDB")[0].Preselect, Is.EqualTo("raven"));
+        Assert.That(NeedMatcher.Match("LINQPad")[0].Preselect, Is.EqualTo("separate-account"));
         Assert.That(NeedMatcher.Match("a database")[0].Preselect, Is.Null);
     }
+
+    [Test]
+    public void An_untrusted_tool_ranks_a_throwaway_sandbox_above_what_keeps_its_state() =>
+        Assert.That(NeedCatalog.Rank(NeedCatalog.Find("untrusted-tool"), new NeedFacts(HasBroker: false)).Select(r => r.Option.Id),
+            Is.EqualTo(new[] { "windows-sandbox", "hyper-v-vm", "process-container", "separate-account" }));
 
     [TestCase("")]
     [TestCase("   ")]

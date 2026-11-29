@@ -57,7 +57,8 @@ know what they want, and a new option needs no new screen.
 
 The needs are those in guided setup's *What do you need?* table: a database for an app, an API key
 for a program, a key for a command-line tool, a CLI that signs in as the user, protecting a
-project's secrets, publishing packages from CI, signing in to git. Each option names:
+project's secrets, publishing packages from CI, signing in to git, running a tool whose plugins
+aren't fully trusted. Each option names:
 
 - its **position**, which ranks it;
 - what it **gives up** against the recommended one, in one line ("the program holds the real key

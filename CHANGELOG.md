@@ -13,6 +13,10 @@ its section below.
 - **Check for updates when you want.** The tray menu and About have **Check for updates**, which asks
   GitHub right away instead of waiting for the daily check, then offers the update or says you have
   the latest version.
+- **Advice for tools whose plugins you don't trust.** *What do you need?* and `tir advise` have
+  **Run a tool whose plugins I don't fully trust** (try "LINQPad" or "untrusted plugins"): Windows
+  Sandbox, a Hyper-V VM, a process container (Microsoft's MXC) and a separate Windows account,
+  strongest first, each saying what it still lets the tool reach.
 
 ## [0.6.0] - 2026-11-27
 

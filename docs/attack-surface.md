@@ -340,6 +340,53 @@ part is to make that easy: a placeholder environment for a container (`tir exec`
 `docker run` / `wsl`), and a finding that suggests it when an agent or package manager is the one
 asking for credentials.
 
+A Windows desktop tool that loads other people's code, such as LINQPad with its drivers and NuGet
+references or an IDE with its extensions, can't move into a container. For it, `tir advise`
+("untrusted plugins") lists four ways, strongest first, all from Microsoft:
+
+- **Windows Sandbox**: a throwaway VM that sees only the folders shared for that run. Everything
+  resets on close, licence and caches included, so it suits a tool tried once better than one used
+  daily. Its `wsb` command line keeps one sandbox running to skip the start-up wait.
+- **A Hyper-V VM**: keeps its state, at the cost of its own updates; whatever was shared once
+  stays shared.
+- **A process container**: [MXC](https://github.com/microsoft/mxc)'s `processcontainer` backend,
+  on Windows 11 builds that have it (24H2 and 25H2 from 26100/26200.9278, 26H2 from 26300.9550).
+  The tool starts at once as an ordinary window, and a policy file lists the only folders it may
+  read or write and whether it may reach the network; the user's profile, other drives and
+  Credential Manager stay out. It still runs as the user, so it can decrypt anything protected for
+  the user (DPAPI) that it can read: grant only the tool's own folders, and keep saved passwords
+  out of them. For LINQPad that means:
+  - read-only on its install folder, read-write on its own settings and query folders;
+  - `APPDATA`, `LOCALAPPDATA` and `NUGET_PACKAGES` set to folders only the container uses. NuGet
+    on .NET finds its user `NuGet.Config` through `APPDATA`, so the container gets one listing
+    nuget.org alone, and the user's, with private feeds' credentials, stays unread;
+  - never the folders the uncontained tool loads code from: the shared NuGet packages folder,
+    LINQPad's update cache under `C:\ProgramData\LINQPad`, or its compile folder on a Dev Drive.
+    Writing to any of them would let a plugin out. Compiling off the Dev Drive costs it full
+    antivirus scanning.
+
+  The GPU stays usable: a local image generator (ComfyUI, CUDA) ran at full speed inside one,
+  ready in seconds where Windows Sandbox took minutes. A tool that serves its own web UI can't be
+  reached by the user's browser, though: Windows drops connections from the host to a listener in
+  the container (MXC lists it as unresolved), so the container has to dial out to a relay on the
+  host instead.
+
+  Its isolation-session backend, which runs the tool as a throwaway account, shows no window and
+  needs the network fully open, so it doesn't suit a desktop tool yet.
+- **A separate Windows account**: standard and local, the tool started with `runas`. It can't
+  read the user's profile, Credential Manager, user secrets or signed-in CLIs, and starts
+  instantly. It still reaches the network and anything that account is given; leave it out of
+  `docker-users`, or the Docker pipe hands it every container. The tool keeps its own settings
+  and saved connections there, so passwords for it belong in that account.
+
+The positions in that need say what the tool can reach of the user's, not where a key sits: the
+four keep every secret out of its reach (E1), and differ in how what it is given is decided. The
+process container ranks above the separate account because its grants are written down in its
+policy, but it is the only one that runs as the user: its boundary is the policy, not an identity.
+Third-party sandboxes that run the tool as the user are left out: they rest on a driver rather
+than on Windows itself, and naming one reads as an endorsement. Tiresias doesn't create the account or wrap the
+tool: that changes the system, and is a product of its own.
+
 ## Field notes
 
 From doing this by hand on a developer laptop, before any of it was built:
