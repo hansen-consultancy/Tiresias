@@ -340,6 +340,29 @@ part is to make that easy: a placeholder environment for a container (`tir exec`
 `docker run` / `wsl`), and a finding that suggests it when an agent or package manager is the one
 asking for credentials.
 
+A Windows desktop tool that loads other people's code, such as LINQPad with its drivers and NuGet
+references or an IDE with its extensions, can't move into a container. For it, `tir advise`
+("untrusted plugins") lists four ways, strongest first:
+
+- **Windows Sandbox**: a throwaway VM that sees only the folders shared for that run. Everything
+  resets on close, licence and caches included, so it suits a tool tried once better than one used
+  daily. Its `wsb` command line keeps one sandbox running to skip the start-up wait.
+- **A Hyper-V VM**: keeps its state, at the cost of its own updates; whatever was shared once
+  stays shared.
+- **A separate Windows account**: standard and local, the tool started with `runas`. It can't
+  read the user's profile, Credential Manager, user secrets or signed-in CLIs, and starts
+  instantly. It still reaches the network and anything that account is given; leave it out of
+  `docker-users`, or the Docker pipe hands it every container. The tool keeps its own settings
+  and saved connections there, so passwords for it belong in that account.
+- **Sandboxie-Plus**: runs the tool as the user in a box that redirects writes and can block
+  reads of chosen folders and the network. Finer-grained, but anything its rules miss stays
+  readable, and its kernel driver is one more thing to trust.
+
+The positions in that need say what the tool can reach of the user's, not where a key sits: the
+first three keep every secret out of its reach (E1), and differ in how what it is given is
+decided; Sandboxie stays E5/C3 because it runs as the user. Tiresias doesn't create the account or
+wrap the tool: that changes the system, and is a product of its own.
+
 ## Field notes
 
 From doing this by hand on a developer laptop, before any of it was built:

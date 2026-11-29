@@ -99,7 +99,7 @@ public class DeveloperToolsTests
 
     [Test]
     public void Every_developer_need_exists() =>
-        Assert.That(NeedCatalog.Needs.Count(n => n.ForDevelopers), Is.EqualTo(6));
+        Assert.That(NeedCatalog.Needs.Count(n => n.ForDevelopers), Is.EqualTo(7));
 
     [Test]
     public void Without_them_no_project_decoy_is_offered() =>

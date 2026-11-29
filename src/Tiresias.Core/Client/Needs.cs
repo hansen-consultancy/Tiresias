@@ -11,7 +11,7 @@ public sealed record NeedOption(string Id, string Title, string Summary, Positio
 /// <summary>Something a user needs ("An app needs a database"): the phrases it answers to and the ways to meet it.</summary>
 public sealed record Need(string Id, string Title, IReadOnlyList<string> Phrases, IReadOnlyList<NeedOption> Options)
 {
-    static readonly HashSet<string> DeveloperNeeds = ["database", "cli-key", "cli-sign-in", "project-secrets", "publish", "git"];
+    static readonly HashSet<string> DeveloperNeeds = ["database", "cli-key", "cli-sign-in", "project-secrets", "publish", "git", "untrusted-tool"];
 
     /// <summary>Only a developer has this need: the app lists it on a PC with developer tools, and finds it by search on any (docs/developer-tools.md).</summary>
     public bool ForDevelopers => DeveloperNeeds.Contains(Id);
@@ -127,6 +127,27 @@ public static class NeedCatalog
                     Position.Plaintext, new FollowGuide("Git Credential Manager"),
                     "The token is readable by anything running as you, and used unrecorded."),
             ]),
+        // Positions here say what the tool can reach of yours, not where a key sits: it holds none of
+        // your secrets (E1) unless it runs as you; control is how you decide what it is given.
+        new("untrusted-tool", "Run a tool whose plugins I don't fully trust",
+            ["untrusted", "plugin", "plugins", "extension", "extensions", "driver", "drivers", "sandbox", "isolate", "isolation"],
+            [
+                new("windows-sandbox", "Windows Sandbox",
+                    "A throwaway VM: the tool sees only the folders you share for that run, read-only if you like, and everything resets when it closes, its settings and caches too.",
+                    new(Exposure.NothingToCopy, Control.Approved), new FollowGuide("Windows Sandbox")),
+                new("hyper-v-vm", "A Hyper-V VM for such tools",
+                    "A VM that keeps its state, holding none of your secrets.",
+                    new(Exposure.NothingToCopy, Control.Recorded), new FollowGuide("A Hyper-V VM"),
+                    "What you shared with it once stays shared without asking again, and it needs its own updates."),
+                new("separate-account", "A separate Windows account",
+                    "Run the tool as a standard local account (runas): it can't read your profile, Credential Manager, user secrets or signed-in CLIs.",
+                    new(Exposure.NothingToCopy, Control.Silent), new FollowGuide("A separate Windows account"),
+                    "Whatever that account is given, the network or docker-users for instance, the tool uses unasked."),
+                new("sandboxie", "Sandboxie-Plus",
+                    "Runs the tool as you in a box that redirects its writes and can block reads of chosen folders and its network.",
+                    Position.Plaintext, new FollowGuide("Sandboxie-Plus"),
+                    "It still runs as you: anything your rules don't block stays readable, and its kernel driver is one more thing to trust."),
+            ]),
     ];
 
     public static IReadOnlyList<KnownService> Services { get; } =
@@ -140,6 +161,7 @@ public static class NeedCatalog
         new("NuGet", ["nuget"], "publish", "trusted-publishing"),
         new("npm", ["npm"], "publish", "trusted-publishing"),
         new("PyPI", ["pypi"], "publish", "trusted-publishing"),
+        new("LINQPad", ["linqpad"], "untrusted-tool", "separate-account"),
     ];
 
     public static Need Find(string id) => Needs.Single(n => n.Id == id);
