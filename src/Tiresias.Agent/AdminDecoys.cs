@@ -20,6 +20,7 @@ namespace Tiresias.Agent;
 /// </summary>
 public static partial class AdminDecoys
 {
+#if !ADMIN_HELPER
     /// <summary>Places a decoy locally. Passing the set to the service requires a separate enrollment.</summary>
     /// <exception cref="InvalidOperationException">Something is already at that place, or the admin tier holds this user's decoys.</exception>
     public static PlacedDecoy Place(DecoyKind kind, string? where)
@@ -28,6 +29,7 @@ public static partial class AdminDecoys
             throw new InvalidOperationException("The admin tier holds your decoys, so no other set can be placed beside them. Remove them first (tir decoys remove), then place again.");
         return DecoyStore.Place(kind, where);
     }
+#endif
 
     /// <summary>
     /// Hands <c>decoys.json</c>'s set to the admin tier and deletes the file, when the tier runs. Kept

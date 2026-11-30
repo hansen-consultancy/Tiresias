@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Tiresias.AdminTier;
 
@@ -158,9 +159,7 @@ public sealed record AdminFrozen(long NextId, IReadOnlyList<AdminFreezeEntry> En
 
     static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    public string ToJson() => JsonSerializer.Serialize(new File(Version, NextId, [.. Entries]), Json);
+    public string ToJson() => JsonSerializer.Serialize(new File(Version, NextId, [.. Entries]), AdminFrozenJson.Default.File);
 
     /// <returns>
     /// <see cref="Empty"/> for no file. A damaged one, or a newer one, is <c>null</c>: the service
@@ -172,7 +171,7 @@ public sealed record AdminFrozen(long NextId, IReadOnlyList<AdminFreezeEntry> En
             return Empty;
         try
         {
-            return JsonSerializer.Deserialize<File>(json, Json) is { V: Version, NextId: > 0, Entries: { } entries } file
+            return JsonSerializer.Deserialize(json, AdminFrozenJson.Default.File) is { V: Version, NextId: > 0, Entries: { } entries } file
                 && entries.All(e => e is { UserSid: not null, Program: not null, Job: not null, Processes: not null, Filters: not null } && e.Id < file.NextId)
                 ? new(file.NextId, entries)
                 : null;
@@ -183,8 +182,12 @@ public sealed record AdminFrozen(long NextId, IReadOnlyList<AdminFreezeEntry> En
         }
     }
 
-    sealed record File(int V, long NextId, AdminFreezeEntry[]? Entries);
+    internal sealed record File(int V, long NextId, AdminFreezeEntry[]? Entries);
 }
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(AdminFrozen.File))]
+internal sealed partial class AdminFrozenJson : JsonSerializerContext;
 
 public static partial class AdminArgs
 {

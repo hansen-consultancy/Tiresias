@@ -177,6 +177,7 @@ sealed class AppUpdates(App app, TrayController tray) : IDisposable
         "Tiresias.exe",
         "tir.exe",
         "tiresias-recovery.exe",
+        "tiresias-admin-helper.exe",
         "tir-shim.exe",
         "nuget-plugin-tiresias.exe",
         "tiresias-admin.exe",

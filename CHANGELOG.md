@@ -57,10 +57,13 @@ its section below.
     tightens numeric-literal lexing and checks quoted `xp_`/`sp_` identifiers; RFC 3161 audit anchor
     verification validates the TSA certificate chain and log hash continuity; lease revocation
     cancels RavenDB tunnels and prevents post-revocation login/cert races.
-  - The admin tier verifies `BUILTIN\Administrators` membership on elevated ops, verifies the final
-    path and owner on `AuditRules.Remove`, caps `events.wait` separately from admin ops, verifies
-    matching Authenticode signatures on copied service binaries and user-writable Tiresias paths,
-    and checks TCP state and loopback addresses in `TcpConnectionOwner`.
+  - The admin tier runs all elevated operations through a dedicated NativeAOT helper
+    (`tiresias-admin-helper.exe`) with `LOAD_LIBRARY_SEARCH_SYSTEM32`, locked directory/image
+    handles and same-signer verification (matching `tiresias-recovery.exe`); verifies
+    `BUILTIN\Administrators` membership on elevated ops, verifies the final path and owner on
+    `AuditRules.Remove`, caps `events.wait` separately from admin ops, verifies matching
+    Authenticode signatures on copied service binaries and user-writable Tiresias paths, and checks
+    TCP state and loopback addresses in `TcpConnectionOwner`.
   - Named-pipe caller identification now uses kernel-backed `QueryFullProcessImageNameW`; control
     pipe requests verify helper binaries and check program blocks on `environment` and `consent`;
     devcontainer `env` and `git` consent scopes stay separate; plaintext edits beside sealed

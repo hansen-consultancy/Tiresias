@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Xml;
 using System.Xml.Linq;
 using Tiresias.Decoys;
@@ -140,9 +141,7 @@ public sealed record AdminAuditState(bool EnabledPolicy, long LastRecordId)
     /// <summary>Records only forward: an event handled twice is not an event read twice.</summary>
     public AdminAuditState Handled(long recordId) => recordId > LastRecordId ? this with { LastRecordId = recordId } : this;
 
-    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    public string ToJson() => JsonSerializer.Serialize(new File(Version, EnabledPolicy, LastRecordId), Json);
+    public string ToJson() => JsonSerializer.Serialize(new File(Version, EnabledPolicy, LastRecordId), AdminAuditJson.Default.File);
 
     /// <returns><see cref="Initial"/> for no file or a damaged one; a newer one too, so nothing is turned off that this version didn't turn on.</returns>
     public static AdminAuditState Parse(string? json)
@@ -151,7 +150,7 @@ public sealed record AdminAuditState(bool EnabledPolicy, long LastRecordId)
             return Initial;
         try
         {
-            return JsonSerializer.Deserialize<File>(json, Json) is { V: Version, LastRecordId: >= 0 } file ? new(file.EnabledPolicy, file.LastRecordId) : Initial;
+            return JsonSerializer.Deserialize(json, AdminAuditJson.Default.File) is { V: Version, LastRecordId: >= 0 } file ? new(file.EnabledPolicy, file.LastRecordId) : Initial;
         }
         catch (JsonException)
         {
@@ -159,5 +158,9 @@ public sealed record AdminAuditState(bool EnabledPolicy, long LastRecordId)
         }
     }
 
-    sealed record File(int V, bool EnabledPolicy, long LastRecordId);
+    internal sealed record File(int V, bool EnabledPolicy, long LastRecordId);
 }
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(AdminAuditState.File))]
+internal sealed partial class AdminAuditJson : JsonSerializerContext;

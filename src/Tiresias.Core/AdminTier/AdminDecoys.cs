@@ -52,11 +52,26 @@ public static partial class AdminArgs
     public static JsonObject Adopt(DecoySet set, string ownerSid) => new()
     {
         ["owner"] = ownerSid,
-        ["set"] = Protocol.AdminWire.ToNode(new WireSet(set.HttpPort, set.SqlPort, set.Values, [.. set.Placed])),
-        ["files"] = Protocol.AdminWire.ToNode(AdminHeldDecoys.FilesFor(set)),
+        ["set"] = new JsonObject
+        {
+            ["httpPort"] = set.HttpPort,
+            ["sqlPort"] = set.SqlPort,
+            ["values"] = new JsonObject
+            {
+                ["sqlUser"] = set.Values.SqlUser,
+                ["sqlPassword"] = set.Values.SqlPassword,
+                ["adminToken"] = set.Values.AdminToken,
+                ["apiKey"] = set.Values.ApiKey,
+            },
+            ["placed"] = new JsonArray([.. set.Placed.Select(p => (JsonNode)new JsonObject
+            {
+                ["kind"] = JsonNamingPolicy.CamelCase.ConvertName(p.Kind.ToString()),
+                ["where"] = p.Where,
+                ["placed"] = p.Placed.ToString("O", CultureInfo.InvariantCulture),
+            })]),
+        },
+        ["files"] = new JsonArray([.. AdminHeldDecoys.FilesFor(set).Select(f => (JsonNode)f)]),
     };
-
-    sealed record WireSet(int HttpPort, int SqlPort, DecoyValues Values, PlacedDecoy[] Placed);
 
     static readonly string[] KindNames = [.. Enum.GetNames<DecoyKind>().Select(JsonNamingPolicy.CamelCase.ConvertName)];
 
