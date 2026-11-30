@@ -5,6 +5,7 @@ using System.Text.Json;
 using Tiresias.Access;
 using Tiresias.Audit;
 using Tiresias.Broker;
+using Tiresias.Client;
 using Tiresias.Leases;
 using Tiresias.Transport;
 using Tiresias.Vault;
@@ -206,15 +207,19 @@ public class SqlEndpointTests
         TestDirectory.Delete(dir);
     }
 
-    HttpRequestMessage Signed(string endpoint, object? body = null)
+    HttpRequestMessage Signed(string endpoint, object? body = null, string method = "POST")
     {
         var bytes = body is null ? [] : JsonSerializer.SerializeToUtf8Bytes(body, JsonSerializerOptions.Web);
         var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var message = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent(bytes) };
-        message.Content.Headers.ContentType = new("application/json");
+        var message = new HttpRequestMessage(new HttpMethod(method), endpoint);
+        if (method == "POST")
+        {
+            message.Content = new ByteArrayContent(bytes);
+            message.Content.Headers.ContentType = new("application/json");
+        }
         message.Headers.Add(RequestSignature.DeviceHeader, "laptop");
         message.Headers.Add(RequestSignature.TimestampHeader, ts.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        message.Headers.Add(RequestSignature.SignatureHeader, Convert.ToBase64String(RequestSignature.Sign(device, "POST", endpoint, ts, bytes)));
+        message.Headers.Add(RequestSignature.SignatureHeader, Convert.ToBase64String(RequestSignature.Sign(device, method, endpoint, ts, bytes)));
         return message;
     }
 
@@ -320,6 +325,42 @@ public class SqlEndpointTests
         Assert.That((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("number").GetInt32(), Is.EqualTo(208));
     }
 
+    [Test]
+    public async Task A_database_whose_setup_is_too_old_is_refused_with_409_and_the_upgrade_step()
+    {
+        var (_, token) = await OpenLeaseAndMint();
+        gateway.Error = new SqlSchemaTooOldException(0, "AppDb");
+        var response = await Sql("read", token, new { sql = "SELECT 1" });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(json.GetProperty("reason").GetString(), Is.EqualTo("sql-schema-too-old"));
+        Assert.That(json.GetProperty("version").GetInt32(), Is.EqualTo(0));
+        Assert.That(json.GetProperty("message").GetString(), Does.Contain("Set up a SQL Server").And.Contain("01-tiresias-setup.sql"));
+    }
+
+    [Test]
+    public async Task The_schema_version_is_read_as_the_provisioner_for_a_signed_device()
+    {
+        await OpenLeaseAndMint();
+        gateway.SchemaVersion = 1;
+        var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        var schema = DoctorSqlSchema.FromBroker(await response.Content.ReadAsByteArrayAsync());
+        Assert.That(schema, Is.EqualTo(new DoctorSqlSchema(1, SqlSchema.Required, SqlSchema.Recommended)));
+        Assert.That(gateway.SchemaAsked.Single(), Does.Contain("tiresias_provisioner"));
+    }
+
+    [Test]
+    public async Task The_schema_version_needs_a_device_signature()
+    {
+        await OpenLeaseAndMint();
+        var response = await client.GetAsync("/sql-schema/appdb");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        Assert.That(gateway.SchemaAsked, Is.Empty);
+    }
+
     [TestCase("bad-name", "1")]
     [TestCase("ok", "{\"nested\":1}")]
     public async Task A_parameter_that_is_not_a_named_scalar_is_refused(string name, string valueJson)
@@ -345,7 +386,15 @@ public class SqlEndpointTests
     {
         public ConcurrentQueue<(SqlLeaseTarget Target, SqlQuery Query)> Calls { get; } = new();
         public TaskCompletionSource<string> Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public SqlStatementException? Error { get; set; }
+        public Exception? Error { get; set; }
+        public int SchemaVersion { get; set; } = SqlSchema.Current;
+        public ConcurrentQueue<string> SchemaAsked { get; } = new();
+
+        public Task<int> SchemaVersionAsync(string provisionerConnectionString, CancellationToken ct)
+        {
+            SchemaAsked.Enqueue(provisionerConnectionString);
+            return Task.FromResult(SchemaVersion);
+        }
 
         public Task<SqlResult> QueryAsync(SqlLeaseTarget target, SqlQuery query, CancellationToken ct)
         {

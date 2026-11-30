@@ -54,13 +54,38 @@ that contain user tables or views. The `tir` schema is reserved for the broker. 
 granted schema inherit those permissions. For a schema added later, grant the roles the appropriate
 schema permissions or run setup again after creating its first table or view.
 
-**Upgrading an existing SQL installation.** Pause the scheduled cleanup job and broker access to
+**Upgrading an existing SQL installation.** For a database the app set up, run **Set up a SQL
+Server** again for it from the same vault, as a sysadmin (the status page's **Set up again...**
+fills in the server, database and service): the vault holds the signing certificate's password,
+and the app applies the updated script, drops the logins it expired and recreates the cleanup job.
+For a database set up by hand, do it yourself: pause the scheduled cleanup job and broker access to
 the database, including lease-end calls. Apply the updated SQL setup to each target database.
 Because applications could previously write the lease register, setup removes the old role
 memberships, reconstructs the register from confirmed temporary SQL principals and marks those
 logins expired. Run `EXEC tir.DropExpired` in the updated database, then resume the broker and
 cleanup schedule and obtain fresh leases. New leases record the SQL login SID at issuance and
 use that identity during cleanup.
+
+### Setup version
+
+The setup script stamps its version last, as the procedure `tir.SchemaVersion` (the provisioner
+may run it; `EXEC tir.SchemaVersion @v OUTPUT` shows it). A database set up by 0.6.0 or earlier,
+which has no such procedure, counts as version 1. The broker reads the version before each new
+temporary login, and for `tir doctor` (`GET /sql-schema/{service}`, device-signed), as the
+provisioner, and changes nothing: the broker never gets DDL rights, and the scripts stay
+provisioning an administrator applies by hand.
+
+| Version | Broker | `tir doctor` |
+|---|---|---|
+| Below *required* | refuses the login (`409`, `sql-schema-too-old`), before creating anything, and logs an error | fails, with **Set up again...** |
+| Below *recommended* | issues the login and logs a warning | warns, with **Set up again...** |
+| Recommended or newer | issues the login | ok, with the version |
+
+Today the current and recommended version is 2 and the required one is 1, so a database set up by
+0.6.0 keeps working. To upgrade, follow the steps above: the app's setup again, or for a database
+set up by hand the header of `01-tiresias-setup.sql`. A release that raises the version says so under *Upgrade* in
+`CHANGELOG.md`. CI applies the newest released script and then the current one, and checks that
+leases still work.
 
 ### Shape
 

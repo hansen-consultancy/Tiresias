@@ -58,6 +58,12 @@ EXEC tir.EndLease '11223344';
 REVERT;
 IF SUSER_ID('tir_11223344_write') IS NOT NULL OR SUSER_ID('tir_22334455_read') IS NULL
     THROW 50104, 'Ending the write lease must retire only its own login.', 1;
+DECLARE @Version int;
+EXECUTE AS LOGIN = 'tiresias_provisioner';
+EXEC tir.SchemaVersion @Version OUTPUT;
+REVERT;
+IF @Version IS NULL OR @Version <> $(CurrentVersion)
+    THROW 50107, 'A fresh setup must report the current schema version to the provisioner.', 1;
 -- Give the test driver this fixture login for the active-session cleanup check.
 ALTER LOGIN tir_22334455_read WITH PASSWORD = '$(ProvisionerPassword)';
 GO

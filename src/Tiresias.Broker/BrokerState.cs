@@ -415,6 +415,14 @@ public sealed class BrokerState : IDisposable
         AuthorizeDeviceUse(serviceSlug, device, "CLEARANCE", AuditKind.Allow, s => RavenSetupPlanner.Recognize(s) is not null, "not-a-raven-service");
 
     /// <summary>
+    /// Lets a device ask a SQL service's database which version of the Tiresias setup it has
+    /// (<c>/sql-schema</c>), as the provisioner. Like <see cref="AuthorizeClearance"/> the answer is
+    /// metadata, never data, so it needs no signed approval.
+    /// </summary>
+    public (AllowedRequest? Allowed, Refusal? Refusal) AuthorizeSqlSchema(string serviceSlug, string device) =>
+        AuthorizeDeviceUse(serviceSlug, device, "SQL-SCHEMA", AuditKind.Allow, s => s.Upstream.Scheme == SqlGrants.UpstreamScheme, "not-sql");
+
+    /// <summary>
     /// A device using a service's first grant itself, outside any placeholder: <c>/token</c> and
     /// <c>/clearance</c>. With <paramref name="needsApproval"/>, only with a signed token approval for this service.
     /// </summary>

@@ -122,6 +122,7 @@ public static partial class Doctor
             "elevation-required" => "the certificate's grant needs an elevation",
             "whoami-unanswered" => "RavenDB didn't answer the broker; check that the server's firewall allows this PC's address",
             "certificate-unreadable" => "the sealed certificate couldn't be opened; replace it",
+            "sql-error" => "SQL Server didn't answer the broker, or refused the provisioner",
             { } code => $"the broker refused ({code})",
             null => $"the broker answered {answer.Status}",
         };

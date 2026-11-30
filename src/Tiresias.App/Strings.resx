@@ -2015,6 +2015,9 @@ Close them, then choose the update in the tray menu again.</value>
   <data name="Finding_FixSql" xml:space="preserve">
     <value>Set up SQL Server...</value>
   </data>
+  <data name="Finding_FixSqlAgain" xml:space="preserve">
+    <value>Set up again...</value>
+  </data>
   <data name="Finding_FixRaven" xml:space="preserve">
     <value>Set up RavenDB...</value>
   </data>

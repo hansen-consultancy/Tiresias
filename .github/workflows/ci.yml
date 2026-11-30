@@ -38,10 +38,13 @@ jobs:
       - name: Test desktop UI
         if: runner.os == 'Windows'
         run: dotnet test src/Tiresias.App.Tests/Tiresias.App.Tests.csproj -c Release --no-build
-      - name: Test SQL lease permissions
+      # Also upgrades from the newest released setup script (app-v* tag) to the current one.
+      - name: Test SQL lease permissions and setup upgrade
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./src/Tiresias.Tests/SqlSetup/Test-SqlPermissions.ps1
+        run: |
+          git fetch --no-tags --depth=1 origin '+refs/tags/app-v*:refs/tags/app-v*'
+          ./src/Tiresias.Tests/SqlSetup/Test-SqlPermissions.ps1
       - name: Pack
         if: runner.os == 'Windows'
         run: dotnet pack Tiresias.slnx -c Release -o artifacts

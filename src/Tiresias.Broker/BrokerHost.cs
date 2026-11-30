@@ -136,6 +136,7 @@ public static class BrokerHost
         app.MapPost("/token/{service}", (HttpContext context, string service, SignedApproval? body, TokenEndpoint endpoint) =>
             endpoint.HandleAsync(context, service, body));
         app.MapGet("/clearance/{service}", (HttpContext context, string service, ClearanceEndpoint endpoint) => endpoint.HandleAsync(context, service));
+        app.MapGet("/sql-schema/{service}", (HttpContext context, string service, SqlEndpoint endpoint) => endpoint.HandleSchemaAsync(context, service));
 
         app.MapPost("/elevate", (SignedApproval? body, BrokerState state) =>
         {

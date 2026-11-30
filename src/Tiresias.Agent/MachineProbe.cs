@@ -190,14 +190,22 @@ public sealed class MachineProbe(IEnumerable<string>? projectRoots = null) : IDo
     public IEnumerable<DoctorRavenCertificate> RavenCertificates() => RavenCertificateStore.ForVault();
 
     /// <summary>Asks the broker's <c>/clearance</c>, which needs the lease the unlocked agent holds. Waits longer than the broker waits on RavenDB.</summary>
-    public async Task<DoctorBrokerAnswer?> RavenClearanceAsync(string service)
+    public Task<DoctorBrokerAnswer?> RavenClearanceAsync(string service) => BrokerAnswerAsync($"/clearance/{Uri.EscapeDataString(service)}");
+
+    public IEnumerable<DoctorSqlService> SqlServices() => VaultEditor.Load().Services.Where(s => s.Upstream.Scheme == "mssql")
+        .Select(s => new DoctorSqlService(s.Slug, s.Upstream.Host, Uri.UnescapeDataString(s.Upstream.AbsolutePath.Trim('/'))));
+
+    /// <summary>Asks the broker's <c>/sql-schema</c>, which, like <c>/clearance</c>, needs the lease the unlocked agent holds.</summary>
+    public Task<DoctorBrokerAnswer?> SqlSchemaAsync(string service) => BrokerAnswerAsync($"/sql-schema/{Uri.EscapeDataString(service)}");
+
+    static async Task<DoctorBrokerAnswer?> BrokerAnswerAsync(string path)
     {
         if (KeyringStore.Broker is not { } broker)
             return null;
         try
         {
             using var client = BrokerClient.For(broker);
-            var (status, body) = await client.GetAsync($"/clearance/{Uri.EscapeDataString(service)}").WaitAsync(TimeSpan.FromSeconds(15));
+            var (status, body) = await client.GetAsync(path).WaitAsync(TimeSpan.FromSeconds(15));
             return new((int)status, body);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or TimeoutException)

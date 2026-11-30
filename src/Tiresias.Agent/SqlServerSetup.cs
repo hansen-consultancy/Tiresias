@@ -79,6 +79,9 @@ public static class SqlServerSetup
             };
             progress.Report($"Creating the tir schema, roles and signed procedures in {plan.Database}");
             await RunScriptAsync(connection, "01-tiresias-setup.sql", variables, ct);
+            // An upgrade marks the logins it can't carry forward expired; retire them now, as the script's upgrade steps do.
+            progress.Report($"Dropping expired temporary logins in {plan.Database}");
+            await ExecuteAsync(connection, $"EXEC {Bracket(plan.Database)}.tir.DropExpired;", ct);
 
             if (state.HasAgent)
             {
