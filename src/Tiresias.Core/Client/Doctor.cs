@@ -143,8 +143,8 @@ public interface IDoctorProbe
     /// <summary>The broker's answer to <c>/clearance</c> for the service; <c>null</c> when it didn't answer. Never prompts.</summary>
     Task<DoctorBrokerAnswer?> RavenClearanceAsync(string service) => Task.FromResult<DoctorBrokerAnswer?>(null);
 
-    /// <summary>The slugs of the vault's SQL Server services (<c>mssql://</c>).</summary>
-    IEnumerable<string> SqlServices() => [];
+    /// <summary>The vault's SQL Server services (<c>mssql://</c>).</summary>
+    IEnumerable<DoctorSqlService> SqlServices() => [];
 
     /// <summary>The broker's answer to <c>/sql-schema</c> for the service; <c>null</c> when it didn't answer. Never prompts.</summary>
     Task<DoctorBrokerAnswer?> SqlSchemaAsync(string service) => Task.FromResult<DoctorBrokerAnswer?>(null);
@@ -302,9 +302,9 @@ public static partial class Doctor
         foreach (var certificate in ravenCertificates)
             clearances.Add((certificate, brokerStatus is null ? null : await probe.RavenClearanceAsync(certificate.Service)));
         checks.AddRange(RavenClearance(clearances));
-        var schemas = new List<(string, DoctorBrokerAnswer?)>();
+        var schemas = new List<(DoctorSqlService, DoctorBrokerAnswer?)>();
         foreach (var service in probe.SqlServices())
-            schemas.Add((service, brokerStatus is null ? null : await probe.SqlSchemaAsync(service)));
+            schemas.Add((service, brokerStatus is null ? null : await probe.SqlSchemaAsync(service.Service)));
         checks.AddRange(SqlSchema(schemas));
         checks.AddRange(KeysAsValues(probe.SealedEnvironment));
         ForDevelopers(checks, developer);

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Tiresias.App.Logic;
 using Tiresias.Broker;
 using Tiresias.Client;
 
@@ -39,12 +40,15 @@ public class SqlSchemaTests
     public void The_refusal_names_the_database_and_the_upgrade_step()
     {
         var message = new SqlSchemaTooOldException(0, "AppDb").Message;
-        Assert.That(message, Does.Contain("AppDb").And.Contain($"at least {SqlSchema.Required}").And.Contain("01-tiresias-setup.sql"));
+        Assert.That(message, Does.Contain("AppDb").And.Contain($"at least {SqlSchema.Required}")
+            .And.Contain("Set up a SQL Server").And.Contain("01-tiresias-setup.sql"));
     }
 
     static DoctorBrokerAnswer Answer(int status, string body) => new(status, Encoding.UTF8.GetBytes(body));
 
-    static DoctorCheck Check(DoctorBrokerAnswer? answer) => Doctor.SqlSchema([("appdb", answer)]).Single();
+    static readonly DoctorSqlService AppDb = new("appdb", "sql.example.com", "AppDb");
+
+    static DoctorCheck Check(DoctorBrokerAnswer? answer) => Doctor.SqlSchema([(AppDb, answer)]).Single();
 
     [Test]
     public void Doctor_is_ok_at_the_recommended_version() =>
@@ -57,9 +61,11 @@ public class SqlSchemaTests
         var check = Check(Answer(200, """{"version":1,"required":1,"recommended":2}"""));
         Assert.That(check.Status, Is.EqualTo(DoctorStatus.Warn));
         Assert.That(check.Detail, Does.StartWith("version 1; 2 is recommended"));
-        Assert.That(check.Fix, Is.EqualTo(new UpgradeSqlSetup("appdb")));
-        Assert.That(check.Fix!.Instruction, Does.Contain("01-tiresias-setup.sql"));
+        Assert.That(check.Fix, Is.EqualTo(new UpgradeSqlSetup("appdb", "sql.example.com", "AppDb")));
+        Assert.That(check.Fix!.Instruction, Does.Contain("Set up a SQL Server for sql.example.com (AppDb) as appdb").And.Contain("01-tiresias-setup.sql"));
         Assert.That(check.IsFinding);
+        // The app's button opens its SQL Server setup on that service, which runs the script again.
+        Assert.That(FindingView.Button(check.Fix), Is.EqualTo((FixAction.SetUpSqlServer, "Finding_FixSqlAgain")));
     }
 
     [Test]

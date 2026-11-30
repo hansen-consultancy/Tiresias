@@ -29,13 +29,14 @@ public static class SqlSchema
     public static string Describe(int version, string database) => Assess(version) switch
     {
         SqlSchemaStatus.Refused =>
-            $"The Tiresias SQL setup in {database} is version {version}; this broker needs at least {Required}. "
-            + "Re-run 01-tiresias-setup.sql as a sysadmin, following the upgrade steps in its header.",
+            $"The Tiresias SQL setup in {database} is version {version}; this broker needs at least {Required}. " + Rerun,
         SqlSchemaStatus.Outdated =>
-            $"The Tiresias SQL setup in {database} is version {version}; version {Recommended} is recommended. "
-            + "Re-run 01-tiresias-setup.sql as a sysadmin, following the upgrade steps in its header.",
+            $"The Tiresias SQL setup in {database} is version {version}; version {Recommended} is recommended. " + Rerun,
         _ => $"The Tiresias SQL setup in {database} is version {version}.",
     };
+
+    const string Rerun = "Set the database up again in the Tiresias app (Add..., Set up a SQL Server) as a sysadmin, from the vault that set it up; "
+        + "for a database set up by hand, re-run 01-tiresias-setup.sql as a sysadmin, following the upgrade steps in its header.";
 }
 
 public enum SqlSchemaStatus

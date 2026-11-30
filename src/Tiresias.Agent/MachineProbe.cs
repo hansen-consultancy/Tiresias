@@ -192,7 +192,8 @@ public sealed class MachineProbe(IEnumerable<string>? projectRoots = null) : IDo
     /// <summary>Asks the broker's <c>/clearance</c>, which needs the lease the unlocked agent holds. Waits longer than the broker waits on RavenDB.</summary>
     public Task<DoctorBrokerAnswer?> RavenClearanceAsync(string service) => BrokerAnswerAsync($"/clearance/{Uri.EscapeDataString(service)}");
 
-    public IEnumerable<string> SqlServices() => VaultEditor.Load().Services.Where(s => s.Upstream.Scheme == "mssql").Select(s => s.Slug);
+    public IEnumerable<DoctorSqlService> SqlServices() => VaultEditor.Load().Services.Where(s => s.Upstream.Scheme == "mssql")
+        .Select(s => new DoctorSqlService(s.Slug, s.Upstream.Host, Uri.UnescapeDataString(s.Upstream.AbsolutePath.Trim('/'))));
 
     /// <summary>Asks the broker's <c>/sql-schema</c>, which, like <c>/clearance</c>, needs the lease the unlocked agent holds.</summary>
     public Task<DoctorBrokerAnswer?> SqlSchemaAsync(string service) => BrokerAnswerAsync($"/sql-schema/{Uri.EscapeDataString(service)}");

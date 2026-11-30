@@ -309,6 +309,10 @@ public partial class StatusWindow : Window
                 new SqlServerWindow(server, database) { Owner = this }.ShowDialog();
                 model.Refresh();
                 break;
+            case UpgradeSqlSetup { Service: var slug, Server: var server, Database: var database }:
+                new SqlServerWindow(server, database, slug) { Owner = this }.ShowDialog();
+                model.Refresh();
+                break;
             case SetUpRaven { CertificatePath: var path }:
                 SetUpRaven(path);
                 break;

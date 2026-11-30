@@ -10,9 +10,11 @@ its section below.
 
 ### Upgrade
 
-- **SQL Server: re-run the setup script (schema version 2).** On each target database, apply
-  `01-tiresias-setup.sql` following the upgrade steps in its header. Until then leases still work,
-  but the broker logs a warning and `tir doctor` lists the database. [SQL Server setup version](docs/databases.md#setup-version)
+- **SQL Server: set each database up again (schema version 2).** For a database the app set up,
+  run **Set up a SQL Server** again for it, as a sysadmin, from the same vault (the status page's
+  **Set up again...** fills it in). For one set up by hand, apply `01-tiresias-setup.sql`
+  following the upgrade steps in its header. Until then leases still work, but the broker logs a
+  warning and `tir doctor` lists the database. [SQL Server setup version](docs/databases.md#setup-version)
 
 ### Added
 

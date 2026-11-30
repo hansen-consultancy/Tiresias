@@ -25,37 +25,45 @@ public sealed record DoctorSqlSchema(int Version, int Required, int Recommended)
     }
 }
 
+/// <summary>A SQL Server service in the vault: its slug and the host and database of its <c>mssql://</c> upstream.</summary>
+public sealed record DoctorSqlService(string Service, string Host, string Database);
+
 public static partial class Doctor
 {
     /// <summary>
     /// One line per SQL service: whether its database's Tiresias setup is as recent as the broker
     /// recommends. Behind the recommended version warns, behind the required one fails (the broker
     /// issues no logins for it). Re-running the setup script is an administrator's step, so the fix
-    /// is an instruction.
+    /// is the app's SQL Server setup run again from this vault, or the script by hand.
     /// </summary>
     /// <param name="answers">Each service with the broker's answer, or <c>null</c> when it didn't answer or wasn't asked.</param>
-    public static IEnumerable<DoctorCheck> SqlSchema(IEnumerable<(string Service, DoctorBrokerAnswer? Answer)> answers)
+    public static IEnumerable<DoctorCheck> SqlSchema(IEnumerable<(DoctorSqlService Service, DoctorBrokerAnswer? Answer)> answers)
     {
-        foreach (var (service, answer) in answers)
+        foreach (var (sql, answer) in answers)
         {
+            var service = sql.Service;
             var name = $"SQL setup for {service}";
             if ((answer is { Status: 200 } ? DoctorSqlSchema.FromBroker(answer.Body) : null) is not { } schema)
                 yield return new(name, DoctorStatus.Ok, $"skipped: {Unanswered(answer)}");
             else if (schema.Version < schema.Required)
                 yield return new(name, DoctorStatus.Fail, $"version {schema.Version}; the broker needs {schema.Required} and issues no logins for {service} until the setup is re-run",
-                    new UpgradeSqlSetup(service), Kind: "SQL setups too old to use");
+                    new UpgradeSqlSetup(service, sql.Host, sql.Database), Kind: "SQL setups too old to use");
             else if (schema.Version < schema.Recommended)
                 yield return new(name, DoctorStatus.Warn, $"version {schema.Version}; {schema.Recommended} is recommended. Logins still work, but the database misses fixes until the setup is re-run",
-                    new UpgradeSqlSetup(service), Kind: "SQL setups to re-run");
+                    new UpgradeSqlSetup(service, sql.Host, sql.Database), Kind: "SQL setups to re-run");
             else
                 yield return new(name, DoctorStatus.Ok, $"version {schema.Version}");
         }
     }
 }
 
-/// <summary>Have a sysadmin re-run the SQL setup script on the service's database.</summary>
-public sealed record UpgradeSqlSetup(string Service) : DoctorFix
+/// <summary>
+/// Run the SQL setup on the service's database again: the app's SQL Server setup, from the vault
+/// that set it up (it holds the signing password), or, for a database set up by hand, the script.
+/// </summary>
+public sealed record UpgradeSqlSetup(string Service, string Server, string Database) : DoctorFix
 {
     public override string Instruction =>
-        $"have a sysadmin re-run 01-tiresias-setup.sql on {Service}'s database, following the upgrade steps in its header (docs/databases.md)";
+        $"in the Tiresias app: Add..., Set up a SQL Server for {Server} ({Database}) as {Service}, as a sysadmin, from the vault that set it up; "
+        + "for a database set up by hand, have a sysadmin re-run 01-tiresias-setup.sql following the upgrade steps in its header (docs/databases.md)";
 }

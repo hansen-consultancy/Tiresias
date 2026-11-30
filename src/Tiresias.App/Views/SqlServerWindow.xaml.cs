@@ -40,6 +40,10 @@ public partial class SqlServerWindow : Window
         model.Database = database ?? "";
     }
 
+    /// <summary>Filled in to set an existing service up again, which re-runs the setup script on its database.</summary>
+    public SqlServerWindow(string server, string database, string slug)
+        : this(server, database) => model.Slug = slug;
+
     void OnClose(object sender, RoutedEventArgs e) => Close();
 }
 

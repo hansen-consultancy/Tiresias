@@ -336,7 +336,7 @@ public class SqlEndpointTests
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.That(json.GetProperty("reason").GetString(), Is.EqualTo("sql-schema-too-old"));
         Assert.That(json.GetProperty("version").GetInt32(), Is.EqualTo(0));
-        Assert.That(json.GetProperty("message").GetString(), Does.Contain("Re-run 01-tiresias-setup.sql"));
+        Assert.That(json.GetProperty("message").GetString(), Does.Contain("Set up a SQL Server").And.Contain("01-tiresias-setup.sql"));
     }
 
     [Test]
