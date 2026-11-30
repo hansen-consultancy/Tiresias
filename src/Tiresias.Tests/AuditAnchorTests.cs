@@ -34,6 +34,7 @@ sealed class FakeTsa : ITsaClient, IDisposable
     }
 
     public DateTimeOffset Now { get; set; } = new(2026, 11, 17, 9, 0, 0, TimeSpan.Zero);
+    public X509Certificate2Collection TrustedRoots => new(certificate);
     public byte[]? Imprint { get; set; }
     public Exception? Failure { get; set; }
     public int Requests { get; private set; }
@@ -88,7 +89,7 @@ public class AuditAnchorTests
         time = new(new(2026, 11, 17, 9, 0, 0, TimeSpan.Zero));
         audit = new AuditLog(path, time);
         tsa = new FakeTsa();
-        anchoring = new AuditAnchoring(audit, tsa, time, NullLogger<AuditAnchoring>.Instance);
+        anchoring = new AuditAnchoring(audit, tsa, time, NullLogger<AuditAnchoring>.Instance, tsa.TrustedRoots);
     }
 
     [TearDown]
@@ -107,11 +108,12 @@ public class AuditAnchorTests
         audit.Append(new(AuditKind.LeaseEnd, LeaseId: "l1"));
         await anchoring.AnchorAsync();
 
-        var check = AuditAnchors.Verify(path).Single();
+        var check = AuditAnchors.Verify(path, tsa.TrustedRoots).Single();
         Assert.That(check.Error, Is.Null);
         Assert.That((check.Line, check.AnchoredLine), Is.EqualTo((3, 2)));
         Assert.That(check.Time, Is.EqualTo(tsa.Now));
         Assert.That(check.Signer, Is.EqualTo("CN=Fake TSA"));
+        Assert.That(check.Thumbprint, Is.Not.Null.And.Not.Empty);
         Assert.That(AuditLog.Verify(path), Is.Null);
     }
 
@@ -138,7 +140,7 @@ public class AuditAnchorTests
 
         audit.Append(new(AuditKind.LeaseEnd));
         await anchoring.AnchorAsync();
-        Assert.That(AuditAnchors.Verify(path).Select(c => c.AnchoredLine), Is.EqualTo(new int?[] { 1, 3 }));
+        Assert.That(AuditAnchors.Verify(path, tsa.TrustedRoots).Select(c => c.AnchoredLine), Is.EqualTo(new int?[] { 1, 3 }));
     }
 
     [Test]
@@ -147,7 +149,7 @@ public class AuditAnchorTests
         audit.Append(new(AuditKind.LeaseBegin));
         tsa.Imprint = SHA256.HashData("something else"u8);
         await anchoring.AnchorAsync();
-        Assert.That(AuditAnchors.Verify(path), Is.Empty);
+        Assert.That(AuditAnchors.Verify(path, tsa.TrustedRoots), Is.Empty);
         Assert.That(File.ReadLines(path).Count(), Is.EqualTo(1));
     }
 
@@ -162,17 +164,18 @@ public class AuditAnchorTests
 
         tsa.Failure = null;
         await anchoring.AnchorAsync();
-        Assert.That(AuditAnchors.Verify(path).Single().AnchoredLine, Is.EqualTo(2));
+        Assert.That(AuditAnchors.Verify(path, tsa.TrustedRoots).Single().AnchoredLine, Is.EqualTo(2));
     }
 
     [Test]
-    public void Check_refuses_garbage_a_wrong_head_and_a_tampered_signature()
+    public void Check_refuses_garbage_a_wrong_head_untrusted_roots_and_a_tampered_signature()
     {
         var head = Convert.ToHexStringLower(SHA256.HashData("head"u8));
         var token = tsa.Issue(AuditAnchors.Imprint(head));
-        Assert.That(AuditAnchors.Check(token, head).Error, Is.Null);
-        Assert.That(AuditAnchors.Check([1, 2, 3], head).Error, Does.Contain("not an RFC 3161"));
-        Assert.That(AuditAnchors.Check(token, new string('a', 64)).Error, Does.Contain("another head"));
+        Assert.That(AuditAnchors.Check(token, head, tsa.TrustedRoots).Error, Is.Null);
+        Assert.That(AuditAnchors.Check(token, head).Error, Does.Contain("trusted root"));
+        Assert.That(AuditAnchors.Check([1, 2, 3], head, tsa.TrustedRoots).Error, Does.Contain("not an RFC 3161"));
+        Assert.That(AuditAnchors.Check(token, new string('a', 64), tsa.TrustedRoots).Error, Does.Contain("another head"));
 
         var signed = new SignedCms();
         signed.Decode(token);
@@ -181,7 +184,7 @@ public class AuditAnchorTests
         var tampered = (byte[])token.Clone();
         var at = tampered.AsSpan().IndexOf(signed.SignerInfos[0].GetSignature());
         signature.CopyTo(tampered, at);
-        Assert.That(AuditAnchors.Check(tampered, head).Error, Is.Not.Null);
+        Assert.That(AuditAnchors.Check(tampered, head, tsa.TrustedRoots).Error, Is.Not.Null);
     }
 
     [Test]
@@ -190,7 +193,20 @@ public class AuditAnchorTests
         audit.Append(new(AuditKind.LeaseBegin));
         var foreign = Convert.ToBase64String(tsa.Issue(SHA256.HashData("another log"u8)));
         audit.Append(new(AuditKind.Anchor, Evidence: foreign));
-        Assert.That(AuditAnchors.Verify(path).Single().Error, Does.Contain("no earlier head"));
+        Assert.That(AuditAnchors.Verify(path, tsa.TrustedRoots).Single().Error, Does.Contain("no earlier head"));
+    }
+
+    [Test]
+    public async Task An_anchor_after_a_broken_hash_chain_or_with_backward_time_is_rejected()
+    {
+        audit.Append(new(AuditKind.LeaseBegin));
+        await anchoring.AnchorAsync();
+        audit.Append(new(AuditKind.LeaseEnd));
+        tsa.Now = tsa.Now.AddMinutes(-5);
+        await anchoring.AnchorAsync();
+        var checks = AuditAnchors.Verify(path, tsa.TrustedRoots);
+        Assert.That(checks[0].IsValid, Is.True);
+        Assert.That(checks[1].Error, Does.Contain("moves backward"));
     }
 
     [Test]

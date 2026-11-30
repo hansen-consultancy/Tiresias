@@ -43,7 +43,7 @@ public class PolicyChangePlannerTests
         var change = PolicyChangePlanner.Plan(vault.Document, [reordered], []);
 
         Assert.That(change.Lines, Has.Some.StartsWith("  + grant 1. write"));
-        Assert.That(change.Rebind, Is.EquivalentTo(new[] { "llm-read", "llm-write" }));
+        Assert.That(change.Rebind, Is.EquivalentTo(new[] { "llm-read", "llm-write", "llm-admin" }));
     }
 
     [Test]

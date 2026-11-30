@@ -39,7 +39,7 @@ public static class UserSecretsPolicy
         SecretsFileKind.Plain when !recoveryKeySet => new(UserSecretsAction.ServeAsIs, Message: "No recovery key yet: served the plaintext file unchanged. Create the recovery key so the file can be sealed."),
         SecretsFileKind.Plain => new(UserSecretsAction.SealAndServe, Reseal: true),
         SecretsFileKind.Sealed when !unlocked => new(UserSecretsAction.Deny, Message: LockedMessage),
-        SecretsFileKind.Sealed => new(remembered ? UserSecretsAction.Serve : UserSecretsAction.AskConsent, Reseal: hasPlainAdditions && recoveryKeySet),
+        SecretsFileKind.Sealed => new(remembered && !hasPlainAdditions ? UserSecretsAction.Serve : UserSecretsAction.AskConsent, Reseal: hasPlainAdditions && recoveryKeySet),
         _ => new(UserSecretsAction.Error, Message: $"Unknown secrets file state {kind}."),
     };
 

@@ -78,6 +78,11 @@ public static class SqlReadClassifier
                     if (--depth < 0)
                         return new("unbalanced parentheses");
                     break;
+                case TokenKind.QuotedIdentifier:
+                    if (token.Text.StartsWith("xp_", StringComparison.OrdinalIgnoreCase)
+                        || token.Text.StartsWith("sp_", StringComparison.OrdinalIgnoreCase))
+                        return new($"system procedure '{token.Text}'");
+                    break;
                 case TokenKind.Word:
                     if (Denied.Contains(token.Text))
                         return new($"'{token.Text.ToUpperInvariant()}' is not allowed in a read");
@@ -186,8 +191,37 @@ public static class SqlReadClassifier
             else if (char.IsDigit(c) || (c == '.' && char.IsDigit(next)))
             {
                 var begin = i;
-                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '.'))
-                    i++;
+                if (c == '0' && next is 'x' or 'X')
+                {
+                    i += 2;
+                    while (i < sql.Length && char.IsAsciiHexDigit(sql[i]))
+                        i++;
+                    if (i < sql.Length && IsWordPart(sql[i]))
+                        return "unexpected identifier after hex literal";
+                }
+                else
+                {
+                    while (i < sql.Length && char.IsDigit(sql[i]))
+                        i++;
+                    if (i < sql.Length && sql[i] == '.')
+                    {
+                        i++;
+                        while (i < sql.Length && char.IsDigit(sql[i]))
+                            i++;
+                    }
+                    if (i < sql.Length && sql[i] is 'e' or 'E')
+                    {
+                        var exp = i + 1;
+                        if (exp < sql.Length && sql[exp] is '+' or '-')
+                            exp++;
+                        if (exp < sql.Length && char.IsDigit(sql[exp]))
+                        {
+                            i = exp;
+                            while (i < sql.Length && char.IsDigit(sql[i]))
+                                i++;
+                        }
+                    }
+                }
                 tokens.Add(new(TokenKind.Number, sql[begin..i]));
             }
             else

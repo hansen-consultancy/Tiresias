@@ -54,14 +54,9 @@ internal sealed class AppAlerts : IAsyncDisposable
         }
         try
         {
-            var (config, version) = AlertsStore.Open(hello);
-            var narrowing = Narrowing;
-            if (config is not null && config.Sinks.Any(s => narrowing.GetValueOrDefault(s.Id)?.Removed == true))
-            {
-                config = config.Purged(narrowing);
-                AlertsStore.Save(config, version, hello);
-                SaveNarrowing(WithoutRemoved(narrowing));
-            }
+            var (config, _) = AlertsStore.Open(hello);
+            // Do not silently purge Hello-sealed sinks based on unsealed app.json edits: keep alerts.json
+            // intact until an explicit authenticated edit, and only apply narrowing in memory.
             Use(config);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException

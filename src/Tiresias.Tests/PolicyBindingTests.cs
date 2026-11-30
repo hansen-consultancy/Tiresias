@@ -35,11 +35,26 @@ public class PolicyBindingTests
     [Test]
     public void The_canonical_form_is_pinned() =>
         Assert.That(Encoding.UTF8.GetString(PolicyBinding.For(Policy, "llm-admin")), Is.EqualTo(
-            """["tiresias/v1/policy-binding",["llm","https://llm.example/",1,"admin","llm-admin",["DELETE","POST"],["^/v1/"],["^/v1/billing"],1024,true,false]]"""));
+            """["tiresias/v2/policy-binding",["llm","https://llm.example/",1,["read","admin"],"admin","llm-admin",["DELETE","POST"],["^/v1/"],["^/v1/billing"],1024,true,false]]"""));
 
     [Test]
     public void A_secret_no_grant_uses_binds_to_the_empty_policy() =>
-        Assert.That(Encoding.UTF8.GetString(PolicyBinding.For(Policy, "nope")), Is.EqualTo("""["tiresias/v1/policy-binding"]"""));
+        Assert.That(Encoding.UTF8.GetString(PolicyBinding.For(Policy, "nope")), Is.EqualTo("""["tiresias/v2/policy-binding"]"""));
+
+    [Test]
+    public void Reordering_or_renaming_sibling_grants_invalidates_other_secrets_in_the_service()
+    {
+        var reordered = WithLlm(Llm with
+        {
+            Grants =
+            [
+                Llm.Grants[0] with { Name = "other", SecretSlug = "dummy" },
+                Llm.Grants[1],
+                Llm.Grants[0] with { Name = "read", SecretSlug = "dummy" },
+            ],
+        });
+        Assert.That(SameHash(Policy, reordered, "llm-admin"), Is.False);
+    }
 
     static IEnumerable<TestCaseData> Changes()
     {
@@ -96,6 +111,7 @@ public class BoundSecretEnvelopeTests
         Assert.That(SecretEnvelope.Open(secret, dek), Is.EqualTo("value"u8.ToArray()));
         Assert.That(SecretEnvelope.Open(secret with { PolicyHash = new byte[32] }, dek), Is.Null, "another hash written on disk");
         Assert.That(SecretEnvelope.Open(secret with { PolicyHash = null }, dek), Is.Null, "the hash cleared on disk");
+        Assert.That(SecretEnvelope.Open(secret with { Nonce = [] }, dek), Is.Null, "invalid nonce length fails closed");
     }
 
     [Test]

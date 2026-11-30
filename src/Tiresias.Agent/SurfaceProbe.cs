@@ -118,13 +118,25 @@ static partial class SurfaceProbe
     /// <summary>A jar's <c>META-INF/plugin.xml</c>, read without unpacking anything else; <c>null</c> when it has none.</summary>
     static string? PluginXml(string jar)
     {
+        const int MaxBytes = 1024 * 1024;
         try
         {
             using var zip = System.IO.Compression.ZipFile.OpenRead(jar);
-            if (zip.GetEntry("META-INF/plugin.xml") is not { Length: <= 1024 * 1024 } entry)
+            if (zip.GetEntry("META-INF/plugin.xml") is not { Length: <= MaxBytes } entry)
                 return null;
-            using var reader = new StreamReader(entry.Open());
-            return reader.ReadToEnd();
+            using var stream = entry.Open();
+            using var buffer = new MemoryStream();
+            var chunk = new byte[8192];
+            while (true)
+            {
+                var read = stream.Read(chunk, 0, chunk.Length);
+                if (read == 0)
+                    break;
+                if (buffer.Length + read > MaxBytes)
+                    return null;
+                buffer.Write(chunk, 0, read);
+            }
+            return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -340,7 +352,16 @@ static partial class SurfaceProbe
     /// <summary>What a fixed command prints. <c>npm</c> is a batch file, so it goes through <c>cmd</c>; no argument comes from the machine.</summary>
     static string? Output(string program, string[] arguments)
     {
-        var start = program == "npm" ? new ProcessStartInfo("cmd.exe") : new ProcessStartInfo(program);
+        var resolved = program switch
+        {
+            "npm" => Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            "winget" when File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe")) =>
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe"),
+            "dotnet" when File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe")) =>
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe"),
+            _ => program,
+        };
+        var start = new ProcessStartInfo(resolved);
         start.UseShellExecute = false;
         start.CreateNoWindow = true;
         start.RedirectStandardOutput = true;
@@ -575,8 +596,11 @@ static partial class SurfaceProbe
     static unsafe bool? IsSigned(string path)
     {
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        if (windows.Length > 0 && path.StartsWith(windows + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase))
+        var programFilesApps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps") + Path.DirectorySeparatorChar;
+        var localApps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps") + Path.DirectorySeparatorChar;
+        if ((windows.Length > 0 && path.StartsWith(windows + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            || path.StartsWith(programFilesApps, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(localApps, StringComparison.OrdinalIgnoreCase))
             return null;
         return VerifyEmbeddedSignature(path);
     }

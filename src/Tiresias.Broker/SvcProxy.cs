@@ -70,7 +70,7 @@ sealed class SvcProxy(BrokerState state, IHttpClientFactory clients, RavenClient
             length = declared;
             body = declared > 0 ? request.Body : null;
         }
-        else if (request.Headers.TransferEncoding.Count > 0)
+        else if (request.Headers.TransferEncoding.Count > 0 && state.HasAdmittedPlaceholder(authorization, service))
         {
             await request.Body.CopyToAsync(buffered, ct);
             buffered.Position = 0;
@@ -89,6 +89,12 @@ sealed class SvcProxy(BrokerState state, IHttpClientFactory clients, RavenClient
         {
             var target = new Uri(allowed!.Service.Upstream.AbsoluteUri.TrimEnd('/') + pathAndQuery,
                 new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
+            if (target.Fragment.Length > 0)
+            {
+                allowed.Complete(StatusCodes.Status403Forbidden, "suspicious-path");
+                await Results.Json(new RefusalBody("suspicious-path", null), statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
+                return;
+            }
             using var message = new HttpRequestMessage(new HttpMethod(request.Method), target);
             if (body is not null)
                 message.Content = new StreamContent(body);
@@ -110,7 +116,13 @@ sealed class SvcProxy(BrokerState state, IHttpClientFactory clients, RavenClient
             {
                 try
                 {
-                    upstream = ravenClients.For(allowed.LeaseId, allowed.Grant.SecretSlug, allowed.TakeSecret);
+                    upstream = ravenClients.For(allowed.LeaseId, allowed.Grant.SecretSlug, allowed.TakeSecret, allowed.LeaseEnding);
+                }
+                catch (OperationCanceledException)
+                {
+                    allowed.Complete(StatusCodes.Status503ServiceUnavailable, "no-lease");
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
                 }
                 catch (Exception e) when (e is FormatException or System.Security.Cryptography.CryptographicException)
                 {
@@ -177,10 +189,22 @@ sealed class SvcProxy(BrokerState state, IHttpClientFactory clients, RavenClient
             var upstream = allowed!.Service.Upstream;
             var target = new Uri((upstream.Scheme == Uri.UriSchemeHttps ? "wss" : "ws") + upstream.AbsoluteUri[upstream.Scheme.Length..].TrimEnd('/') + pathAndQuery,
                 new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
+            if (target.Fragment.Length > 0)
+            {
+                allowed.Complete(StatusCodes.Status403Forbidden, "suspicious-path");
+                await Results.Json(new RefusalBody("suspicious-path", null), statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
+                return;
+            }
             HttpMessageInvoker client;
             try
             {
-                client = ravenClients.For(allowed.LeaseId, allowed.Grant.SecretSlug, allowed.TakeSecret);
+                client = ravenClients.For(allowed.LeaseId, allowed.Grant.SecretSlug, allowed.TakeSecret, allowed.LeaseEnding);
+            }
+            catch (OperationCanceledException)
+            {
+                allowed.Complete(StatusCodes.Status503ServiceUnavailable, "no-lease");
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
             }
             catch (Exception e) when (e is FormatException or System.Security.Cryptography.CryptographicException)
             {
@@ -209,11 +233,10 @@ sealed class SvcProxy(BrokerState state, IHttpClientFactory clients, RavenClient
             using var local = await context.WebSockets.AcceptWebSocketAsync(node.SubProtocol);
             allowed.Complete(StatusCodes.Status101SwitchingProtocols);
             var leaseEnding = ravenClients.Ending(allowed.LeaseId);
-            using var ending = CancellationTokenSource.CreateLinkedTokenSource(leaseEnding, context.RequestAborted);
-            // The hard cap as well: a lease that ended just before the line above never cancels its token.
+            using var ending = CancellationTokenSource.CreateLinkedTokenSource(allowed.LeaseEnding, leaseEnding, context.RequestAborted);
             ending.CancelAfter(Clamp(allowed.LeaseExpiresAt - DateTimeOffset.UtcNow));
             var moved = await WebSocketRelay.RunAsync(local, node, ending.Token);
-            allowed.Closed(leaseEnding.IsCancellationRequested || allowed.LeaseExpiresAt <= DateTimeOffset.UtcNow ? "lease-ended" : "closed", moved.Up, moved.Down);
+            allowed.Closed(allowed.LeaseEnding.IsCancellationRequested || leaseEnding.IsCancellationRequested || allowed.LeaseExpiresAt <= DateTimeOffset.UtcNow ? "lease-ended" : "closed", moved.Up, moved.Down);
         }
 
         static TimeSpan Clamp(TimeSpan left) => left < TimeSpan.Zero ? TimeSpan.Zero : left;

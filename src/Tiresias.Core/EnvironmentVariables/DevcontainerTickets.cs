@@ -21,7 +21,7 @@ public sealed class DevcontainerTickets(TimeProvider time)
     {
         public string Ticket { get; } = ticket;
         public DevcontainerTicket About { get; } = about;
-        public List<EnvironmentVariableAccess> Allowed { get; } = [];
+        public Dictionary<string, List<EnvironmentVariableAccess>> AllowedByScope { get; } = new(StringComparer.Ordinal);
         public List<string> Placeholders { get; } = [];
     }
 
@@ -46,18 +46,26 @@ public sealed class DevcontainerTickets(TimeProvider time)
     /// <summary>The devcontainer a ticket belongs to; <c>null</c> for a missing, unknown or ended one.</summary>
     public DevcontainerTicket? Find(string? ticket) => Get(ticket)?.About;
 
-    /// <summary>Whether every one of <paramref name="wanted"/> was allowed for this container, with the same delivery.</summary>
-    public bool AllAllowed(string ticket, IEnumerable<EnvironmentVariableAccess> wanted)
+    /// <summary>Whether every one of <paramref name="wanted"/> was allowed for this container and <paramref name="scope"/>, with the same delivery.</summary>
+    public bool AllAllowed(string ticket, IEnumerable<EnvironmentVariableAccess> wanted, string scope = "env")
     {
         lock (gate)
-            return Get(ticket) is { } entry && wanted.All(w => entry.Allowed.Any(a => a.SameDelivery(w)));
+            return Get(ticket) is { } entry
+                && entry.AllowedByScope.TryGetValue(scope, out var allowed)
+                && wanted.All(w => allowed.Any(a => a.SameDelivery(w)));
     }
 
     /// <summary>"Allow for this container": asked again only once the ticket ends.</summary>
-    public void Allow(string ticket, IEnumerable<EnvironmentVariableAccess> accesses)
+    public void Allow(string ticket, IEnumerable<EnvironmentVariableAccess> accesses, string scope = "env")
     {
         lock (gate)
-            Get(ticket)?.Allowed.AddRange(accesses);
+        {
+            if (Get(ticket) is not { } entry)
+                return;
+            if (!entry.AllowedByScope.TryGetValue(scope, out var allowed))
+                entry.AllowedByScope[scope] = allowed = [];
+            allowed.AddRange(accesses);
+        }
     }
 
     /// <summary>Placeholders handed to the container, revoked when its ticket ends. <c>false</c> when it ended meanwhile: revoke them now.</summary>

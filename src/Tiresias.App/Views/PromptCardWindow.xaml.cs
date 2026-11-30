@@ -17,8 +17,8 @@ public partial class PromptCardWindow : Window
     PromptCardWindow(PromptCardView view)
     {
         InitializeComponent();
-        Heading.Text = Text.Of(view.Heading);
-        Reason.Text = Text.Of(view.Reason);
+        Heading.Text = ConsentWindow.SanitizeDisplay(Text.Of(view.Heading));
+        Reason.Text = ConsentWindow.SanitizeDisplay(Text.Of(view.Reason));
         SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(this).Handle;

@@ -46,12 +46,18 @@ static partial class Desktop
         }
     }
 
-    /// <summary>Opens Explorer with the file selected. Windows paths can't hold a quote, so quoting it is enough.</summary>
+    /// <summary>Opens Explorer with the file selected. Rejects quotes, control characters, UNC paths and missing paths.</summary>
     public static void Reveal(string path)
     {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('"', StringComparison.Ordinal) || path.Any(char.IsControl)
+            || path.StartsWith(@"\\", StringComparison.Ordinal) || (!File.Exists(path) && !Directory.Exists(path)))
+            return;
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false })?.Dispose();
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            var start = new ProcessStartInfo(explorer) { UseShellExecute = false };
+            start.ArgumentList.Add($"/select,{path}");
+            Process.Start(start)?.Dispose();
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -72,7 +78,7 @@ static partial class Desktop
         // The host's CLI would remove it from the real machine.
         if (DemoMode.On)
             return true;
-        var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in new[] { "/d", "/c", cli, "--uninstall-extension", remove.Id })
             start.ArgumentList.Add(argument);
         try
@@ -102,7 +108,10 @@ static partial class Desktop
         if (DemoMode.On)
             return 0;
         var (program, arguments) = command.Start;
-        var start = new ProcessStartInfo(program) { UseShellExecute = true, Verb = command.Administrator ? "runas" : "" };
+        var resolved = ResolvePackageProgram(program);
+        if (resolved is null)
+            return null;
+        var start = new ProcessStartInfo(resolved) { UseShellExecute = true, Verb = command.Administrator ? "runas" : "" };
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         try
@@ -118,6 +127,24 @@ static partial class Desktop
             AppLog.Error(e, $"could not run {command.Text}");
             return null;
         }
+    }
+
+    /// <summary>Resolves known package managers to fixed system locations so CWD or user PATH cannot hijack elevation.</summary>
+    static string? ResolvePackageProgram(string program)
+    {
+        if (program.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        if (program.Equals("winget", StringComparison.OrdinalIgnoreCase))
+        {
+            var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe");
+            return File.Exists(local) ? local : null;
+        }
+        if (program.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            var host = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe");
+            return File.Exists(host) ? host : program;
+        }
+        return program;
     }
 
     /// <summary>
@@ -163,7 +190,7 @@ static partial class Desktop
             UserMachine.CurrentUser.DeleteSubKeyTree(remove.Subkey, throwOnMissingSubKey: false);
             return backup;
         }
-        var start = new ProcessStartInfo("reg.exe") { UseShellExecute = false, CreateNoWindow = true };
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "reg.exe")) { UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in new[] { "export", remove.Key, backup, "/y" })
             start.ArgumentList.Add(argument);
         try

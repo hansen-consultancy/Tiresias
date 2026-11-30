@@ -51,10 +51,7 @@ public static class ProtectedUserSecretsExtensions
         for (var i = 0; i < builder.Sources.Count; i++)
         {
             if (PlainUserSecretsDirectory(builder.Sources[i]) is { } directory)
-            {
                 builder.Sources[i] = new ProtectedUserSecretsSource(Path.GetFileName(directory), directory, optional: true, new NamedPipeUserSecretsAgent());
-                return;
-            }
         }
     }
 

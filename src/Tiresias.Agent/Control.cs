@@ -1,4 +1,6 @@
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Tiresias.Protocol;
 
 namespace Tiresias.Agent;
@@ -44,14 +46,14 @@ public sealed record ControlReply(bool Ok, string? Message = null, bool Approved
     IReadOnlyDictionary<string, string>? Variables = null, string? Username = null, string? Password = null);
 
 /// <summary><c>tir</c>'s side of the control pipe.</summary>
-public static class ControlClient
+public static partial class ControlClient
 {
     public static string PipeName => $"tiresias.agent.{System.Environment.UserName}";
 
     /// <summary>Short: an absent app is normal and must not slow the CLI down.</summary>
     static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(300);
 
-    /// <returns>The app's reply, or <c>null</c> when the app isn't running.</returns>
+    /// <returns>The app's reply, or <c>null</c> when the app isn't running or the server is untrusted.</returns>
     /// <param name="replyTimeout">How long to wait for the answer: long for a consent, which waits for the user.</param>
     public static async Task<ControlReply?> TryAsync(ControlRequest request, TimeSpan? replyTimeout = null)
     {
@@ -60,14 +62,44 @@ public static class ControlClient
         {
             await pipe.ConnectAsync((int)ConnectTimeout.TotalMilliseconds);
         }
-        catch (TimeoutException)
+        catch (Exception e) when (e is TimeoutException or UnauthorizedAccessException or IOException)
         {
             return null;
         }
+        if (!IsTrustedServer(pipe))
+            return null;
         // The app may answer with a consent dialog or a Hello prompt: let it come to the front.
         PipeForeground.AllowServer(pipe);
         using var cts = new CancellationTokenSource(replyTimeout ?? TimeSpan.FromSeconds(30));
         await AgentWire.WriteAsync(pipe, request, cts.Token);
         return await AgentWire.ReadAsync<ControlReply>(pipe, cts.Token);
     }
+
+    static bool IsTrustedServer(NamedPipeClientStream pipe)
+    {
+        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid))
+            return false;
+        using var process = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (process.IsInvalid)
+            return false;
+        var buffer = new char[1024];
+        var size = buffer.Length;
+        if (!QueryFullProcessImageNameW(process, 0, buffer, ref size))
+            return false;
+        var image = new string(buffer, 0, size);
+        return RecoveryHelperImage.IsTrustedOwnBinary(image);
+    }
+
+    const uint ProcessQueryLimitedInformation = 0x1000;
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint serverProcessId);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, [Out] char[] name, ref int size);
 }

@@ -134,6 +134,7 @@ public class AdminAuditTests
         var folders = AdminAudit.Routine(@"C:\Windows", [@"C:\Program Files"], @"C:\ProgramData", @"C:\Users\alice");
 
         Assert.That(DecoyReads.RoutineOpener(@"C:\Users\alice\AppData\Local\Tiresias\current\Tiresias.exe", folders), Is.EqualTo("Tiresias"));
+        Assert.That(DecoyReads.RoutineOpener(@"C:\Users\alice\AppData\Local\Tiresias\current\Tiresias.exe", folders, _ => false), Is.Null, "untrusted binary in user-writable folder");
         Assert.That(DecoyReads.RoutineOpener(@"C:\Users\alice\AppData\Local\Tiresias\current\other.exe", folders), Is.Null);
         Assert.That(DecoyReads.RoutineOpener(@"C:\Users\bob\AppData\Local\Tiresias\current\Tiresias.exe", folders), Is.Null, "another user's");
         Assert.That(DecoyReads.RoutineOpener(@"C:\Windows\explorer.exe", folders), Is.EqualTo("File Explorer"));

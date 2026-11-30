@@ -30,7 +30,7 @@ sealed class Freezer(string stateFolder, ILogger logger)
                 return (null, "the admin tier is being removed");
             if (State() is not { } state)
                 return (null, "the admin tier's record of freezes can't be read");
-            var (processes, refusal) = AdminFreeze.Plan(pid, ProcessFreezer.Running(), userSid, Environment.ProcessId, Folders(userSid), state.Processes);
+            var (processes, refusal) = AdminFreeze.Plan(pid, ProcessFreezer.Running(), userSid, Environment.ProcessId, Folders(userSid), state.Processes, PipeCallerIdentity.IsTrustedOwnBinary);
             if (refusal == AdminFreeze.AlreadyFrozen)
                 return (new(0, true), null);
             if (refusal is not null)

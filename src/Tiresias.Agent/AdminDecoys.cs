@@ -101,7 +101,7 @@ public static partial class AdminDecoys
             {
                 if (privileged)
                     foreach (var path in held!.Files)
-                        AuditRules.Remove(path);
+                        AuditRules.Remove(path, sid);
                 File.Delete(file);
             }
             else

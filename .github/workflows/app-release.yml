@@ -147,12 +147,12 @@ jobs:
             $into = "$env:RUNNER_TEMP/full/$($full.BaseName)"
             Copy-Item $full.FullName "$into.zip"   # Expand-Archive only takes a .zip name
             Expand-Archive "$into.zip" -DestinationPath $into -Force
-            $clients = @(Get-ChildItem $into -Include Tiresias.exe, tir.exe, tiresias-recovery.exe -File -Recurse)
-            foreach ($name in 'Tiresias.exe', 'tir.exe', 'tiresias-recovery.exe') {
+            $clients = @(Get-ChildItem $into -Include Tiresias.exe, tir.exe, tiresias-recovery.exe, tir-shim.exe, nuget-plugin-tiresias.exe, tiresias-admin.exe -File -Recurse)
+            foreach ($name in 'Tiresias.exe', 'tir.exe', 'tiresias-recovery.exe', 'tir-shim.exe', 'nuget-plugin-tiresias.exe', 'tiresias-admin.exe') {
               if (@($clients | Where-Object Name -eq $name).Count -ne 1) { throw "Expected one $name in $($full.Name)" }
             }
             $signers = @($clients | ForEach-Object { (Get-AuthenticodeSignature $_.FullName).SignerCertificate.Thumbprint } | Sort-Object -Unique)
-            if ($signers.Count -ne 1) { throw "The recovery helper and its clients must have the same signer in $($full.Name)" }
+            if ($signers.Count -ne 1) { throw "All shipped executables must have the same signer in $($full.Name)" }
             $env:TIRESIAS_SIGNED_RECOVERY_CLIENT = ($clients | Where-Object Name -eq 'tir.exe').DirectoryName
             $results = Join-Path $env:RUNNER_TEMP "verify-$($full.BaseName)"
             dotnet test src/Tiresias.App.Tests/Tiresias.App.Tests.csproj -c Release --filter 'FullyQualifiedName=Tiresias.App.Tests.RecoveryHelperImageTests.Signed_release_clients_verify_the_packaged_helper' --results-directory $results --logger 'trx;LogFileName=helper.trx'

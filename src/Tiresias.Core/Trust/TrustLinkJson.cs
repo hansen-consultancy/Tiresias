@@ -157,9 +157,9 @@ public static class TrustLinkJson
         var b = e.GetProperty("body");
         LinkBody body = e.GetProperty("kind").GetString() switch
         {
-            "genesis" => new Genesis(Str(b, "tenant"), Str(b, "admin"), Device(b, "device")!, Device(b, "paperKey")!, Policy(b)),
-            "add-user" => new AddUser(Str(b, "user"), b.GetProperty("admin").GetBoolean(), Device(b, "device")!, Device(b, "paperKey")),
-            "add-device" => new AddDevice(Str(b, "user"), Device(b, "device")!),
+            "genesis" => new Genesis(Str(b, "tenant"), Str(b, "admin"), RequiredDevice(b, "device"), RequiredDevice(b, "paperKey"), Policy(b)),
+            "add-user" => new AddUser(Str(b, "user"), b.GetProperty("admin").GetBoolean(), RequiredDevice(b, "device"), Device(b, "paperKey")),
+            "add-device" => new AddDevice(Str(b, "user"), RequiredDevice(b, "device")),
             "revoke-device" => new RevokeDevice(Str(b, "deviceId")),
             "remove-user" => new RemoveUser(Str(b, "user")),
             "add-broker" => new AddBroker(Str(b, "broker"), b.GetProperty("key").GetBytesFromBase64()),
@@ -175,6 +175,9 @@ public static class TrustLinkJson
 
     static string Str(JsonElement e, string name) =>
         e.GetProperty(name).GetString() ?? throw new FormatException($"'{name}' is null.");
+
+    static DeviceRef RequiredDevice(JsonElement e, string name) =>
+        Device(e, name) ?? throw new FormatException($"'{name}' is null.");
 
     static DeviceRef? Device(JsonElement e, string name)
     {

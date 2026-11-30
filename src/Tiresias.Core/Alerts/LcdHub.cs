@@ -153,7 +153,8 @@ internal static class LcdHubWire
                 var width = BinaryPrimitives.ReadUInt16LittleEndian(body[at..]);
                 var height = BinaryPrimitives.ReadUInt16LittleEndian(body[(at + 2)..]);
                 // A lying hub is treated as gone, like a bad length: its sizes are untrusted input (I-101).
-                if (width == 0 || height == 0 || (long)width * height > MaxPanelPixels || (total += (long)width * height) > MaxTotalPixels)
+                if (width == 0 || height == 0 || width > 4096 || height > 4096
+                    || (long)width * height > MaxPanelPixels || (total += (long)width * height) > MaxTotalPixels)
                     throw new IOException("impossible panel size");
                 panels.Add(new(id, width, height));
                 at += 4;
@@ -591,16 +592,30 @@ public sealed class LcdHubLink : IAsyncDisposable
     {
         try
         {
+            var lastPanelsAt = DateTimeOffset.MinValue;
+            var cooldown = TimeSpan.FromMilliseconds(250);
             while (await LcdHubWire.ReadAsync(pipe, ct) is { More: true } message)
             {
                 if (message.Panels is not { } announced)
                     continue;
+                bool changed;
                 lock (gate)
                 {
-                    panels = announced;
-                    frameDue |= frame is not null;
-                    Wake();
+                    changed = !panels.SequenceEqual(announced);
+                    if (changed)
+                    {
+                        panels = announced;
+                        frameDue |= frame is not null;
+                    }
                 }
+                if (!changed)
+                    continue;
+                var since = time.GetUtcNow() - lastPanelsAt;
+                if (since < cooldown)
+                    await Task.Delay(cooldown - since, time, ct);
+                lastPanelsAt = time.GetUtcNow();
+                lock (gate)
+                    Wake();
             }
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)

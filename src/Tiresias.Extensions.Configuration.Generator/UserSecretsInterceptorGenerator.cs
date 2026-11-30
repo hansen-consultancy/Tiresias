@@ -24,13 +24,7 @@ public sealed class UserSecretsInterceptorGenerator : IIncrementalGenerator
     {
         var sites = context.SyntaxProvider
             .CreateSyntaxProvider(
-                static (node, _) => node is InvocationExpressionSyntax
-                {
-                    Expression: MemberAccessExpressionSyntax
-                    {
-                        Name.Identifier.ValueText: "AddUserSecrets" or "CreateBuilder" or "CreateApplicationBuilder" or "CreateDefaultBuilder",
-                    },
-                },
+                static (node, _) => node is InvocationExpressionSyntax invocation && IsCandidateName(invocation.Expression),
                 static (ctx, ct) => Describe((InvocationExpressionSyntax)ctx.Node, ctx.SemanticModel, ct))
             .Where(static s => s is not null)
             .Select(static (s, _) => s!.Value)
@@ -41,6 +35,17 @@ public sealed class UserSecretsInterceptorGenerator : IIncrementalGenerator
             if (!all.IsEmpty)
                 spc.AddSource("Tiresias.UserSecretsInterceptors.g.cs", Emit(all));
         });
+    }
+
+    static bool IsCandidateName(ExpressionSyntax expression)
+    {
+        var name = expression switch
+        {
+            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+            SimpleNameSyntax simple => simple.Identifier.ValueText,
+            _ => null,
+        };
+        return name is "AddUserSecrets" or "CreateBuilder" or "CreateSlimBuilder" or "CreateApplicationBuilder" or "CreateDefaultBuilder";
     }
 
     /// <summary>One intercepted call: the method's full text minus its name, plus where to attach it. Strings only, so the incremental cache compares by value.</summary>
@@ -83,6 +88,7 @@ public sealed class UserSecretsInterceptorGenerator : IIncrementalGenerator
                 return null;
             }
             case ("Microsoft.AspNetCore.Builder.WebApplication", "CreateBuilder"):
+            case ("Microsoft.AspNetCore.Builder.WebApplication", "CreateSlimBuilder"):
             case ("Microsoft.Extensions.Hosting.Host", "CreateApplicationBuilder"):
                 return $"var builder = global::{type}.{m.Name}({string.Join(", ", p.Select(x => "@" + x.Name))});\n"
                     + "        global::Tiresias.Extensions.Configuration.ProtectedUserSecretsExtensions.ProtectUserSecrets(builder.Configuration);\n"

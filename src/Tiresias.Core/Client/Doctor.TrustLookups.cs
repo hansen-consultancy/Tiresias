@@ -350,8 +350,9 @@ public static partial class Doctor
                 $"{OsvSource} lists {ids} for the {tool.Manager} global tool {tool.Id} {tool.Version}. "
                 + (fixedAll ? $"Update it{(highest is null ? "" : $"; {highest} fixes {(advisories.Count == 1 ? "it" : "them all")}")}"
                     : "No version fixes every one of them: uninstall it unless you need it"),
-                fixedAll ? (DoctorFix?)Packages.Update(tool) ?? new UpdateGlobalTool(tool.Manager, tool.Id, highest)
-                    : (DoctorFix?)Packages.Uninstall(tool) ?? new UninstallGlobalTool(tool.Manager, tool.Id),
+                fixedAll
+                    ? (DoctorFix?)Packages.Update(tool) ?? (Packages.IsSafePackageId(tool.Manager, tool.Id) ? new UpdateGlobalTool(tool.Manager, tool.Id, highest) : null)
+                    : (DoctorFix?)Packages.Uninstall(tool) ?? (Packages.IsSafePackageId(tool.Manager, tool.Id) ? new UninstallGlobalTool(tool.Manager, tool.Id) : null),
                 Kind: VulnerableToolKind)
             {
                 Item = $"tool {tool.Manager} {tool.Id}".ToLowerInvariant(),

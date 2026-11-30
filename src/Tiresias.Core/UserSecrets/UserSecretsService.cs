@@ -178,9 +178,13 @@ public sealed class UserSecretsService : IDisposable
         if (plan.Action == UserSecretsAction.AskConsent || requested.Count > 0)
         {
             var referenced = requested.Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+            var added = additions ? load.PlaintextKeys.ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
             var entries = load.Keys.Where(key => !referenced.Contains(key))
+                .Select(key => added.Contains(key) ? $"{key} (plaintext edit)" : key)
                 .Concat(requested.Select(item => $"{item.Key} → {item.Reference}")).ToArray();
             var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, entries), scope, policy.Scope, ct);
+            if (!ReferenceEquals(keys.Unlocked, wrapper))
+                return Refuse(UserSecretsPolicy.LockedMessage);
             if (await Recheck() is { } changed)
                 return Refuse(changed);
             if (answer == ConsentAnswer.Deny)
@@ -195,12 +199,23 @@ public sealed class UserSecretsService : IDisposable
 
         if (plan.Reseal)
         {
+            if (!ReferenceEquals(keys.Unlocked, wrapper))
+                return Refuse(UserSecretsPolicy.LockedMessage);
             var sealedText = UserSecretsVault.Seal(request.UserSecretsId, load.Version + 1, load.Document, [wrapper!, recovery!]);
             lock (writeGate)
             {
-                var temp = path + ".tiresias.tmp";
-                File.WriteAllText(temp, sealedText);
-                File.Move(temp, path, overwrite: true);
+                var dirInfo = new DirectoryInfo(request.SecretsDirectory);
+                if (dirInfo.Exists && dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    return Refuse("the secrets folder is a link");
+                if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                    return Refuse("secrets.json is a link");
+                var currentText = File.Exists(path) ? File.ReadAllText(path) : null;
+                if (string.Equals(currentText, text, StringComparison.Ordinal))
+                {
+                    var temp = path + $".{Guid.NewGuid():N}.tmp";
+                    File.WriteAllText(temp, sealedText);
+                    File.Move(temp, path, overwrite: true);
+                }
             }
             Say($"{request.UserSecretsId}: sealed {load.PlaintextKeys.Count} plaintext key(s).");
             if (plan.Action == UserSecretsAction.SealAndServe)
@@ -228,6 +243,8 @@ public sealed class UserSecretsService : IDisposable
             Record(AuditKind.Deny, request, caller, e.Message);
             return new(AgentStatus.Error, Message: e.Message);
         }
+        if (!ReferenceEquals(keys.Unlocked, wrapper))
+            return Refuse(UserSecretsPolicy.LockedMessage);
         if (await Recheck() is { } finalRefusal)
             return Refuse(finalRefusal);
         Record(AuditKind.Allow, request, caller, $"{reason}; {load.Keys.Count} key(s)");
@@ -268,6 +285,8 @@ public sealed class UserSecretsService : IDisposable
             return none;
         var terms = wanted.Select(v => new EnvironmentVariableAccess(v.Variable.Name, v.Folder).Describe()).ToArray();
         var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, terms, request.SecretsDirectory), "", policy.Scope, ct);
+        if (!ReferenceEquals(keys.Unlocked, wrapper))
+            return Refuse(UserSecretsPolicy.LockedMessage);
         if ((await checkProgram(caller, ct)).RefusalSince(policy) is { } changed)
             return Refuse(changed);
         if (answer == ConsentAnswer.Deny)

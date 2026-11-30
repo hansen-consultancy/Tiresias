@@ -25,6 +25,9 @@ public static class RequestSignature
 
     public static bool Verify(PublicKey key, string method, string endpoint, long timestamp, ReadOnlySpan<byte> body, ReadOnlySpan<byte> signature, DateTimeOffset now)
     {
+        var nowUnix = now.ToUnixTimeSeconds();
+        if (timestamp < nowUnix - (long)MaxAge.TotalSeconds || timestamp > nowUnix + (long)MaxSkewAhead.TotalSeconds)
+            return false;
         var age = now - DateTimeOffset.FromUnixTimeSeconds(timestamp);
         if (age > MaxAge || age < -MaxSkewAhead)
             return false;

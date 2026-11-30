@@ -1,7 +1,9 @@
+using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
+using Tiresias.Agent;
 using Tiresias.App.Logic;
 using Tiresias.App.Views;
 using Velopack;
@@ -41,8 +43,13 @@ sealed class AppUpdates(App app, TrayController tray) : IDisposable
         ReportFailedApply();
         if (manager.UpdatePendingRestart is { } pending)
         {
-            ready = pending;
-            tray.OfferUpdate(pending.Version.ToString(), () => Offer(pending));
+            if (VerifyStagedPackage(pending))
+            {
+                ready = pending;
+                tray.OfferUpdate(pending.Version.ToString(), () => Offer(pending));
+            }
+            else
+                AppLog.Info($"ignored unverified staged update {pending.Version}");
         }
         timer.Tick += async (_, _) => await CheckAsync();
         timer.Start();
@@ -102,8 +109,14 @@ sealed class AppUpdates(App app, TrayController tray) : IDisposable
             if (info is not null)
             {
                 await manager.DownloadUpdatesAsync(info);
-                var release = ready = info.TargetFullRelease;
-                AppLog.Info($"update {release.Version} downloaded");
+                var release = info.TargetFullRelease;
+                if (!VerifyStagedPackage(release))
+                {
+                    AppLog.Info($"refused update {release.Version}: Authenticode signature verification failed");
+                    return null;
+                }
+                ready = release;
+                AppLog.Info($"update {release.Version} downloaded and verified");
                 tray.OfferUpdate(release.Version.ToString(), () => Offer(release));
             }
             (AppSettings.Load() with { LastUpdateCheck = DateTimeOffset.UtcNow }).Save();
@@ -147,10 +160,66 @@ sealed class AppUpdates(App app, TrayController tray) : IDisposable
             AskWindow.Tell(null, null, Text.Format("Update_FolderInUse", string.Join('\n', users)));
             return;
         }
+        if (!VerifyStagedPackage(release))
+        {
+            AppLog.Info($"refused to apply update {version}: Authenticode signature verification failed");
+            AskWindow.Tell(null, null, Text.Get("Update_CheckFailed"));
+            return;
+        }
         AppLog.Info($"applying update {version}");
         (AppSettings.Load() with { ApplyingUpdate = version }).Save();
         manager!.WaitExitThenApplyUpdates(release, silent: true, restart: true);
         app.Quit();
+    }
+
+    static readonly string[] RequiredSignedBinaries =
+    [
+        "Tiresias.exe",
+        "tir.exe",
+        "tiresias-recovery.exe",
+        "tir-shim.exe",
+        "nuget-plugin-tiresias.exe",
+        "tiresias-admin.exe",
+    ];
+
+    /// <summary>
+    /// Verifies that every shipped executable inside the staged Velopack <c>.nupkg</c> carries a
+    /// machine-trusted Authenticode signature from the same publisher as the running signed app.
+    /// </summary>
+    static bool VerifyStagedPackage(VelopackAsset release)
+    {
+        if (RecoveryHelperImage.CurrentProcessSigner is not { } current)
+            return true;
+        var packagePath = Path.Combine(InstallRoot, "packages", release.FileName);
+        if (!File.Exists(packagePath))
+            return false;
+        var staging = Directory.CreateTempSubdirectory("tiresias-update-verify-").FullName;
+        try
+        {
+            using var archive = ZipFile.OpenRead(packagePath);
+            var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in archive.Entries)
+            {
+                if (!entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var tempFile = Path.Combine(staging, $"{Guid.NewGuid():N}-{entry.Name}");
+                entry.ExtractToFile(tempFile, overwrite: true);
+                if (RecoveryHelperImage.TryVerifiedIdentity(tempFile) is not { } identity
+                    || !string.Equals(identity.Subject, current.Subject, StringComparison.Ordinal))
+                    return false;
+                verified.Add(entry.Name);
+            }
+            return RequiredSignedBinaries.All(verified.Contains);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            AppLog.Error(e, "update signature verification");
+            return false;
+        }
+        finally
+        {
+            try { Directory.Delete(staging, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>Velopack's root: the folder above the running version's.</summary>

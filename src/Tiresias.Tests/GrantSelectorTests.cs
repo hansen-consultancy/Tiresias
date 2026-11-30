@@ -98,6 +98,9 @@ public class GrantSelectorTests
     [TestCase("/v1\\models")]
     [TestCase("//evil.example/v1")]
     [TestCase("/v1/./models")]
+    [TestCase("/v1/models#fragment")]
+    [TestCase("/v1/models/..#")]
+    [TestCase("/v1/models?a=1\r\n")]
     [TestCase("v1/models")]
     [TestCase("")]
     public void Suspicious_paths_are_refused_before_any_rule(string path) =>

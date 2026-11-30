@@ -169,7 +169,11 @@ public static class TrustChainVerifier
                 if (!IsHelloKey(bind.Hello))
                     return Failed(TrustFailureKind.InvalidLink, $"invalid Hello key for '{bind.DeviceId}'");
             }
-            if (link.Body is Genesis { PaperKey.Paper: false } or Genesis { Device.Paper: true } or AddUser { Device.Paper: true } or AddUser { PaperKey.Paper: false })
+            if (link.Body is Genesis { Device: null } or Genesis { PaperKey: null } or AddUser { Device: null } or AddDevice { Device: null })
+                return Failed(TrustFailureKind.InvalidLink, "required device reference is missing");
+            if (link.Body is Genesis { PaperKey.Paper: false } or Genesis { Device.Paper: true }
+                or AddUser { Device.Paper: true } or AddUser { PaperKey.Paper: false }
+                or AddDevice { Device.Paper: true })
                 return Failed(TrustFailureKind.InvalidLink, "paper key flags do not match their roles");
 
             // Every signature is a countersignature or an active device's authorization.
@@ -207,8 +211,11 @@ public static class TrustChainVerifier
             if (Authorize(link.Body, authorizers.Values) is { } refusal)
                 return refusal with { Seq = seq };
 
-            if (link.Body is AddDevice or AddUser or AddBroker or SetPolicy or BindHello
-                && authorizers.Values.FirstOrDefault(a => !a.Paper && !present.Contains(a.Id)) is { } unseen)
+            var needsPresence = link.Body is AddDevice or AddUser or AddBroker or SetPolicy or BindHello
+                || (link.Body is RevokeDevice rev && devices.TryGetValue(rev.DeviceId, out var revokedTarget)
+                    && (revokedTarget.Paper || (users.TryGetValue(revokedTarget.User, out var revokedUser) && revokedUser.Admin
+                        && authorizers.Values.Any(a => a.User != revokedTarget.User))));
+            if (needsPresence && authorizers.Values.FirstOrDefault(a => !a.Paper && !present.Contains(a.Id)) is { } unseen)
                 return Failed(TrustFailureKind.PresenceRequired, unseen.Hello is null
                     ? $"'{unseen.Id}' has no Hello key in the chain yet: bind one first"
                     : $"'{unseen.Id}' signed without its Hello key");
@@ -229,8 +236,16 @@ public static class TrustChainVerifier
                     users[u.User] = new(u.User, u.Admin);
                     break;
                 case RevokeDevice r:
+                    var revokedOwner = devices[r.DeviceId].User;
                     devices.Remove(r.DeviceId);
                     retired.Add(r.DeviceId);
+                    if (users.TryGetValue(revokedOwner, out var ownerAccount) && ownerAccount.Admin)
+                    {
+                        var reachableAdmins = users.Values.Count(u => u.Admin && devices.Values.Any(d => d.User == u.Name));
+                        if (reachableAdmins < policy.AdminThreshold)
+                            return Failed(TrustFailureKind.InvalidLink,
+                                $"revoking '{r.DeviceId}' leaves {reachableAdmins} admin(s) with active keys, below admin threshold {policy.AdminThreshold}");
+                    }
                     break;
                 case RemoveUser r:
                     users.Remove(r.User);
@@ -285,6 +300,13 @@ public static class TrustChainVerifier
                         return Failed(TrustFailureKind.InvalidLink, $"'{r.DeviceId}' is not an active device");
                     if (authorizers.Count == 0 || authorizers.Any(a => a.User != target.User && !IsAdmin(a)))
                         return Failed(TrustFailureKind.UnauthorizedSigner, "revoke-device must be signed by the device's user or an admin");
+                    if (authorizers.Any(a => a.User != target.User)
+                        && (target.Paper || (users.TryGetValue(target.User, out var targetUser) && targetUser.Admin)))
+                    {
+                        var distinctAdmins = authorizers.Where(IsAdmin).Select(a => a.User).Distinct().Count();
+                        if (distinctAdmins < policy.AdminThreshold)
+                            return Failed(TrustFailureKind.InsufficientAdminSignatures, $"{distinctAdmins} of {policy.AdminThreshold} admin users signed");
+                    }
                     return null;
                 case AddUser u when users.ContainsKey(u.User):
                     return Failed(TrustFailureKind.InvalidLink, $"user '{u.User}' already exists");

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using AsicSharp.Services;
 using Tiresias.Audit;
 
@@ -15,7 +16,7 @@ namespace Tiresias.Broker;
 /// is logged and retried next time and never blocks access. After an hour of failures the warning
 /// becomes an error, once.
 /// </remarks>
-sealed class AuditAnchoring(AuditLog audit, ITsaClient tsa, TimeProvider time, ILogger<AuditAnchoring> logger) : BackgroundService
+sealed class AuditAnchoring(AuditLog audit, ITsaClient tsa, TimeProvider time, ILogger<AuditAnchoring> logger, X509Certificate2Collection? trustedRoots = null) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
     static readonly TimeSpan AlertAfter = TimeSpan.FromHours(1);
@@ -39,7 +40,7 @@ sealed class AuditAnchoring(AuditLog audit, ITsaClient tsa, TimeProvider time, I
             try
             {
                 token = (await tsa.RequestTimestampAsync(AuditAnchors.Imprint(head), HashAlgorithmName.SHA256, ct)).TokenBytes;
-                error = AuditAnchors.Check(token, head).Error;
+                error = AuditAnchors.Check(token, head, trustedRoots).Error;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) // Whatever the TSA or its client throws, access must not depend on it.
             {

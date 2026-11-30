@@ -26,6 +26,7 @@ public class UserSecretsPolicyTests
     public void Plain_keys_beside_the_envelope_are_resealed_only_with_a_recovery_key()
     {
         Assert.That(UserSecretsPolicy.Decide(SecretsFileKind.Sealed, true, true, true, false).Reseal, Is.True);
+        Assert.That(UserSecretsPolicy.Decide(SecretsFileKind.Sealed, true, true, true, remembered: true).Action, Is.EqualTo(UserSecretsAction.AskConsent), "plaintext edits beside a sealed envelope always require fresh consent");
         Assert.That(UserSecretsPolicy.Decide(SecretsFileKind.Sealed, true, true, false, false).Reseal, Is.False);
     }
 

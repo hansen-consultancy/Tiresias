@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using Tiresias.AdminTier;
@@ -58,7 +59,9 @@ static partial class PipeCallerIdentity
         var user = identity.User?.Value ?? throw new Win32Exception("The token has no user.");
         var isService = ServiceAccounts.Contains(user) || identity.Groups?.Any(g => g.Value == ServiceGroupSid) == true;
         var session = (int)TokenInt(token, TokenSessionId);
-        return new(user, session, WindowsSessionAccount.Find(session)?.Sid, TokenInt(token, TokenElevation) != 0, isService);
+        var isAdmin = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        var elevated = isAdmin && TokenInt(token, TokenElevation) != 0;
+        return new(user, session, WindowsSessionAccount.Find(session)?.Sid, elevated, isService);
     }
 
     static uint TokenInt(SafeAccessTokenHandle token, int infoClass) =>
@@ -116,6 +119,133 @@ static partial class PipeCallerIdentity
             }
         }
     }
+
+    static readonly Lazy<string?> ServiceSignerSubject = new(() => MachineTrustedSubject(Environment.ProcessPath));
+
+    /// <summary>
+    /// Whether <paramref name="image"/> is safe to exempt as Tiresias's own binary. Binaries under
+    /// <c>%ProgramFiles%\Tiresias</c> are admin-protected; binaries in user-writable folders must
+    /// carry a machine-trusted Authenticode signature matching this service's publisher when signed.
+    /// </summary>
+    public static bool IsTrustedOwnBinary(string image)
+    {
+        var programFiles = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tiresias") + '\\';
+        if (image.StartsWith(programFiles, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (ServiceSignerSubject.Value is not { } expected)
+            return true;
+        return string.Equals(MachineTrustedSubject(image), expected, StringComparison.Ordinal);
+    }
+
+    static unsafe string? MachineTrustedSubject(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var file = CreateFileW(path, FileReadData | Synchronize, FileShareRead, IntPtr.Zero, OpenExisting,
+                FileFlagOpenReparsePoint, IntPtr.Zero);
+            if (file.IsInvalid)
+                return null;
+            var fileInfo = new WinTrustFileInfo { StructSize = (uint)sizeof(WinTrustFileInfo), File = file.DangerousGetHandle() };
+            fixed (char* name = path)
+            {
+                fileInfo.FilePath = (nint)name;
+                var data = new WinTrustData
+                {
+                    StructSize = (uint)sizeof(WinTrustData),
+                    UiChoice = 2,
+                    RevocationChecks = 0,
+                    UnionChoice = 1,
+                    File = (nint)(&fileInfo),
+                    StateAction = 1,
+                    ProvFlags = 0x1000, // WTD_CACHE_ONLY_URL_RETRIEVAL
+                };
+                var action = new Guid("00aac56b-cd44-11d0-8cc2-00c04fc295ee");
+                var status = WinVerifyTrust(0, ref action, ref data);
+                string? subject = null;
+                try
+                {
+                    if (status == 0)
+                        subject = ExtractTrustedSubject(data.StateData);
+                }
+                finally
+                {
+                    data.StateAction = 2;
+                    _ = WinVerifyTrust(0, ref action, ref data);
+                }
+                return subject;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    static unsafe string? ExtractTrustedSubject(nint state)
+    {
+        var provider = WTHelperProvDataFromStateData(state);
+        var signer = provider == 0 ? null : WTHelperGetProvSignerFromChain(provider, 0, 0, 0);
+        if (signer == null || signer->CertificateCount is < 2 or > 32)
+            return null;
+        var first = WTHelperGetProvCertFromChain(signer, 0);
+        var last = WTHelperGetProvCertFromChain(signer, signer->CertificateCount - 1);
+        if (first == null || last == null || first->Context == 0 || last->Context == 0)
+            return null;
+        using var leaf = new X509Certificate2(first->Context);
+        using var root = new X509Certificate2(last->Context);
+        if (leaf.SubjectName.RawData.AsSpan().SequenceEqual(leaf.IssuerName.RawData))
+            return null;
+        using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
+        store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+        return store.Certificates.FindByThumbprint(HashAlgorithmName.SHA256, root.GetCertHash(HashAlgorithmName.SHA256)).Count != 0
+            ? leaf.Subject : null;
+    }
+
+    const uint OpenExisting = 3;
+    const uint FileFlagOpenReparsePoint = 0x00200000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WinTrustFileInfo { public uint StructSize; public nint FilePath, File, KnownSubject; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WinTrustData
+    {
+        public uint StructSize;
+        public nint PolicyCallbackData, SipClientData;
+        public uint UiChoice, RevocationChecks, UnionChoice;
+        public nint File;
+        public uint StateAction;
+        public nint StateData, UrlReference;
+        public uint ProvFlags, UiContext;
+        public nint SignatureSettings;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProviderSigner { public uint Size, VerifyTimeLow, VerifyTimeHigh, CertificateCount; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProviderCertificate { public uint Size; public nint Context; }
+
+    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [LibraryImport("wintrust.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial int WinVerifyTrust(nint hwnd, ref Guid action, ref WinTrustData data);
+
+    [LibraryImport("wintrust.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial nint WTHelperProvDataFromStateData(nint state);
+
+    [LibraryImport("wintrust.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static unsafe partial ProviderSigner* WTHelperGetProvSignerFromChain(nint provider, uint index, int counterSigner, uint counterIndex);
+
+    [LibraryImport("wintrust.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static unsafe partial ProviderCertificate* WTHelperGetProvCertFromChain(ProviderSigner* signer, uint index);
 
     const uint ProcessNameNative = 1;
     const uint ObjCaseInsensitive = 0x40, ObjDontReparse = 0x1000;

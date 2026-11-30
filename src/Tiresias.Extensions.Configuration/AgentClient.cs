@@ -25,7 +25,7 @@ sealed class NamedPipeUserSecretsAgent(string? pipeName = null) : IUserSecretsAg
         {
             pipe.Connect(wait); // Keeps retrying while the pipe doesn't exist yet.
         }
-        catch (TimeoutException)
+        catch (Exception e) when (e is TimeoutException or UnauthorizedAccessException)
         {
             return null;
         }

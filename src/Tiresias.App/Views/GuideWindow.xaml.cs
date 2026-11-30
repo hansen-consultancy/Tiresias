@@ -61,7 +61,8 @@ public partial class GuideWindow : Window
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         try
         {
-            using var _ = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoExit -NoProfile -EncodedCommand {encoded}")
+            var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            using var _ = Process.Start(new ProcessStartInfo(powershell, $"-NoExit -NoProfile -EncodedCommand {encoded}")
             {
                 UseShellExecute = true,
                 Verb = "runas",

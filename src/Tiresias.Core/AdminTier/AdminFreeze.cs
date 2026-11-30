@@ -47,7 +47,7 @@ public static class AdminFreeze
     const int MaxDepth = 16;
 
     /// <summary>Why <paramref name="process"/> may not be frozen for <paramref name="userSid"/>; <c>null</c> when it may.</summary>
-    public static string? Refusal(FreezeCandidate process, string userSid, int servicePid, FreezeFolders folders)
+    public static string? Refusal(FreezeCandidate process, string userSid, int servicePid, FreezeFolders folders, Func<string, bool>? trustedOwnImage = null)
     {
         if (process.ProcessId is 0 or 4)
             return "is the system";
@@ -62,7 +62,8 @@ public static class AdminFreeze
         var name = FileName(process.Image);
         if (Under(process.Image, folders.Windows) && WindowsCore.Contains(name, StringComparer.OrdinalIgnoreCase))
             return "is part of Windows' session";
-        if (folders.Tiresias.Any(f => Under(process.Image, f)) && OwnImages.Contains(name, StringComparer.OrdinalIgnoreCase))
+        if (folders.Tiresias.Any(f => Under(process.Image, f)) && OwnImages.Contains(name, StringComparer.OrdinalIgnoreCase)
+            && (trustedOwnImage is null || trustedOwnImage(process.Image)))
             return "is Tiresias";
         return null;
     }
@@ -74,11 +75,11 @@ public static class AdminFreeze
     /// </summary>
     /// <returns>The processes, root first; or why the root itself can't be.</returns>
     public static (IReadOnlyList<FrozenProcess> Processes, string? Refusal) Plan(int root, IReadOnlyList<FreezeCandidate> running, string userSid,
-        int servicePid, FreezeFolders folders, IReadOnlyCollection<FrozenProcess> alreadyFrozen)
+        int servicePid, FreezeFolders folders, IReadOnlyCollection<FrozenProcess> alreadyFrozen, Func<string, bool>? trustedOwnImage = null)
     {
         if (running.FirstOrDefault(p => p.ProcessId == root) is not { } first)
             return ([], "isn't running");
-        if (Refusal(first, userSid, servicePid, folders) is { } refusal)
+        if (Refusal(first, userSid, servicePid, folders, trustedOwnImage) is { } refusal)
             return ([], refusal);
         var taken = new List<FreezeCandidate> { first };
         var level = new List<FreezeCandidate> { first };
@@ -89,7 +90,7 @@ public static class AdminFreeze
             taken.AddRange(level);
         }
         var processes = taken
-            .Where(p => p == first || Refusal(p, userSid, servicePid, folders) is null)
+            .Where(p => p == first || Refusal(p, userSid, servicePid, folders, trustedOwnImage) is null)
             .Select(p => new FrozenProcess(p.ProcessId, p.Started, p.Image!))
             .Where(p => !alreadyFrozen.Contains(p))
             .ToArray();

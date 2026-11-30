@@ -42,13 +42,14 @@ public static class DecoyReads
     /// is not Explorer. An opener known only by its file name (its path couldn't be read) is not routine.
     /// </summary>
     /// <param name="image">The opener's full image path.</param>
-    public static string? RoutineOpener(string? image, RoutineFolders folders)
+    public static string? RoutineOpener(string? image, RoutineFolders folders, Func<string, bool>? trustedOwnImage = null)
     {
         if (string.IsNullOrEmpty(image) || !image.Contains('\\', StringComparison.Ordinal) || image.Contains(@"\..\", StringComparison.Ordinal))
             return null;
         var name = FileName(image);
-        // Only Tiresias's own programs: its folder may be the user's to write to, so nothing else there is vouched for.
-        if (folders.Tiresias is { Length: > 0 } own && Under(image, own) && OwnImages.Contains(name, StringComparer.OrdinalIgnoreCase))
+        // Only Tiresias's own programs: its folder may be the user's to write to, so callers can require a verified signature.
+        if (folders.Tiresias is { Length: > 0 } own && Under(image, own) && OwnImages.Contains(name, StringComparer.OrdinalIgnoreCase)
+            && (trustedOwnImage is null || trustedOwnImage(image)))
             return "Tiresias";
         return Routines.FirstOrDefault(r => r.Images.Contains(name, StringComparer.OrdinalIgnoreCase) && r.Roots(folders).Any(root => Under(image, root)))?.Label;
     }

@@ -9,7 +9,7 @@ using IOPath = System.IO.Path;
 namespace Tiresias.Agent;
 
 /// <summary>Holds the verified client, helper and their parent directories until the launch has completed.</summary>
-internal sealed unsafe partial class RecoveryHelperImage : IDisposable
+public sealed unsafe partial class RecoveryHelperImage : IDisposable
 {
     internal const string HelperName = "tiresias-recovery.exe";
     const string Unavailable = "Recovery enrollment requires the matching helper from a signed Tiresias release. Install or repair the signed release and retry.";
@@ -111,10 +111,52 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
 
     internal static string VerifiedSigner(string path, SourceHandle source)
     {
-        string? signer = null;
-        if (!SurfaceProbe.VerifyEmbeddedSignature(path, source.Handle.DangerousGetHandle(), state => (signer = MachineTrustedSigner(state)) is not null))
+        if (TryVerifiedIdentity(path, source.Handle.DangerousGetHandle()) is not { } identity)
             throw new InvalidOperationException(Unavailable);
-        return signer!;
+        return identity.Thumbprint;
+    }
+
+    /// <summary>Verifies an embedded Authenticode signature chained to a LocalMachine root CA on an already-open handle.</summary>
+    internal static (string Thumbprint, string Subject)? TryVerifiedIdentity(string path, nint fileHandle)
+    {
+        (string Thumbprint, string Subject)? identity = null;
+        return SurfaceProbe.VerifyEmbeddedSignature(path, fileHandle, state => (identity = MachineTrustedIdentity(state)) is not null)
+            ? identity : null;
+    }
+
+    /// <summary>Verifies an embedded Authenticode signature chained to a LocalMachine root CA for a file on disk.</summary>
+    public static (string Thumbprint, string Subject)? TryVerifiedIdentity(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !IOPath.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var source = SourceHandle.Open(path, directory: false);
+            return source.Attributes.HasFlag(FileAttributes.ReparsePoint) || source.Attributes.HasFlag(FileAttributes.Directory)
+                ? null
+                : TryVerifiedIdentity(path, source.Handle.DangerousGetHandle());
+        }
+        catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    static readonly Lazy<(string Thumbprint, string Subject)?> CurrentIdentity = new(() => TryVerifiedIdentity(Environment.ProcessPath));
+
+    /// <summary>The machine-trusted Authenticode signer of the currently running executable, or <c>null</c> in unsigned local builds.</summary>
+    public static (string Thumbprint, string Subject)? CurrentProcessSigner => CurrentIdentity.Value;
+
+    /// <summary>
+    /// Whether <paramref name="path"/> is signed by the same machine-trusted publisher as this process.
+    /// Returns <c>true</c> in unsigned local development builds where this process itself has no signature.
+    /// </summary>
+    public static bool IsTrustedOwnBinary(string? path)
+    {
+        if (CurrentProcessSigner is not { } self)
+            return true;
+        return TryVerifiedIdentity(path) is { } other
+            && string.Equals(other.Subject, self.Subject, StringComparison.Ordinal);
     }
 
     internal static ReleaseImage ReadMetadata(string path, string signer)
@@ -200,7 +242,7 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
         return false;
     }
 
-    static string? MachineTrustedSigner(nint state)
+    static (string Thumbprint, string Subject)? MachineTrustedIdentity(nint state)
     {
         var provider = WTHelperProvDataFromStateData(state);
         var signer = provider == 0 ? null : WTHelperGetProvSignerFromChain(provider, 0, 0, 0);
@@ -217,7 +259,7 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
         using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         return store.Certificates.FindByThumbprint(HashAlgorithmName.SHA256, root.GetCertHash(HashAlgorithmName.SHA256)).Count != 0
-            ? leaf.GetCertHashString(HashAlgorithmName.SHA256) : null;
+            ? (leaf.GetCertHashString(HashAlgorithmName.SHA256), leaf.Subject) : null;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -41,9 +41,10 @@ public static class PolicyBinding
         using (var json = new Utf8JsonWriter(buffer))
         {
             json.WriteStartArray();
-            json.WriteStringValue("tiresias/v1/policy-binding");
+            json.WriteStringValue("tiresias/v2/policy-binding");
             foreach (var service in services)
             {
+                var grantNames = service.Grants.Select(g => g.Name).ToArray();
                 for (var index = 0; index < service.Grants.Count; index++)
                 {
                     var grant = service.Grants[index];
@@ -53,6 +54,7 @@ public static class PolicyBinding
                     json.WriteStringValue(service.Slug);
                     json.WriteStringValue(service.Upstream.OriginalString);
                     json.WriteNumberValue(index);
+                    Strings(json, grantNames);
                     json.WriteStringValue(grant.Name);
                     json.WriteStringValue(grant.SecretSlug);
                     Strings(json, grant.Rule.Methods.Order(StringComparer.Ordinal));

@@ -116,7 +116,7 @@ sealed class ReadAudit : IDisposable
             foreach (var path in paths)
             {
                 files.Remove(AdminAudit.Normal(path));
-                if (privileged && AuditRules.Remove(path) is { } refusal && File.Exists(path))
+                if (privileged && AuditRules.Remove(path, sid) is { } refusal && File.Exists(path))
                     logger.LogWarning("A released decoy file of {Sid} keeps its audit rule: it {Refusal}", sid, refusal);
             }
             Settle(setsLeft);
@@ -218,7 +218,7 @@ sealed class ReadAudit : IDisposable
         var (sid, hit) = read.Value;
         if (!repeatedReads.ShouldReport(hit))
             return;
-        report(sid, hit, Parents(hit), DecoyReads.RoutineOpener(hit.Program, folders));
+        report(sid, hit, Parents(hit), DecoyReads.RoutineOpener(hit.Program, folders, PipeCallerIdentity.IsTrustedOwnBinary));
     }
 
     /// <summary>Only when the process under the event's id is the reader: an event read late may name an id reused since.</summary>

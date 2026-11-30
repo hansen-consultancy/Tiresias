@@ -27,7 +27,11 @@ sealed class AdminPipeService(ILogger<AdminPipeService> logger) : BackgroundServ
     /// </summary>
     const int MaxConnections = 32;
 
+    /// <summary>Long-poll <c>events.wait</c> calls are capped well below <see cref="MaxConnections"/> so they can never starve elevated admin ops.</summary>
+    const int MaxWaitConnections = 8;
+
     readonly SemaphoreSlim slots = new(MaxConnections);
+    readonly SemaphoreSlim waitSlots = new(MaxWaitConnections);
 
     static readonly string Version =
         (typeof(AdminPipeService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0")
@@ -182,8 +186,17 @@ sealed class AdminPipeService(ILogger<AdminPipeService> logger) : BackgroundServ
                 return await decoys!.CommitReleaseAsync(user, args["receipt"]!.GetValue<string>())
                     ? AdminReply.Ok(new { }) : AdminReply.Refused("the registered decoys changed during handback");
             case AdminOps.EventsWait:
-                var wait = TimeSpan.FromSeconds(args["wait"]!.GetValue<int>());
-                return AdminReply.Ok(await decoys!.WaitAsync(user, args["after"]!.GetValue<long>(), wait, stop));
+                if (!waitSlots.Wait(0, stop))
+                    return AdminReply.Refused("too many concurrent event waits");
+                try
+                {
+                    var wait = TimeSpan.FromSeconds(args["wait"]!.GetValue<int>());
+                    return AdminReply.Ok(await decoys!.WaitAsync(user, args["after"]!.GetValue<long>(), wait, stop));
+                }
+                finally
+                {
+                    waitSlots.Release();
+                }
             case AdminOps.EventsHistory:
                 return AdminReply.Ok(decoys!.History(user, args["after"]!.GetValue<long>()));
             case AdminOps.EventsReview:

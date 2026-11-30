@@ -55,6 +55,7 @@ public class DevcontainerTicketTests
         Assert.That(tickets.AllAllowed(ticket, [key]), Is.False);
         tickets.Allow(ticket, [key]);
         Assert.That(tickets.AllAllowed(ticket, [key]), Is.True);
+        Assert.That(tickets.AllAllowed(ticket, [key], scope: "git"), Is.False, "git and env scopes stay separate");
         Assert.That(tickets.AllAllowed(ticket, [key, new("GH_TOKEN", @"C:\src\shop")]), Is.False);
         Assert.That(tickets.Hold(ticket, ["tirph_a"]), Is.True);
 

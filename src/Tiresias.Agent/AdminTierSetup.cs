@@ -75,7 +75,7 @@ public static class AdminTierSetup
                 AdminService.Stop();
                 break;
             case AdminInstallStep.CopyFiles:
-                Retry(() => CopyFiles(SourceFolder(appFolder), InstallFolder));
+                Retry(() => CopyFiles(SourceFolder(appFolder), InstallFolder, onlyBinary: Binary));
                 break;
             case AdminInstallStep.SecureStateFolder:
                 Secure(StateRoot);
@@ -108,9 +108,12 @@ public static class AdminTierSetup
     /// Copies the source tree without following anything: the user can write to it, and this runs
     /// elevated. Any link in it fails the install (<see cref="AdminCopySource"/>); each file is
     /// checked on its open handle and copied from that handle, so it can't be swapped in between.
+    /// When the running installer carries a machine-trusted Authenticode signature, copied service
+    /// binaries must carry the exact same signer thumbprint on their open handle.
     /// </summary>
-    internal static void CopyFiles(string from, string to)
+    internal static void CopyFiles(string from, string to, string? onlyBinary = null, string? requiredSignedBinary = null)
     {
+        var expectedSigner = RecoveryHelperImage.CurrentProcessSigner?.Thumbprint;
         string root;
         using (var folder = SourceHandle.Open(from, directory: true))
         {
@@ -118,28 +121,42 @@ public static class AdminTierSetup
             root = folder.FinalPath;
         }
         DeleteTree(to);
-        CopyTree(from, to, root);
+        CopyTree(from, to, root, onlyBinary, requiredSignedBinary ?? onlyBinary, expectedSigner);
     }
 
-    static void CopyTree(string from, string to, string root)
+    static void CopyTree(string from, string to, string root, string? onlyBinary, string? requiredSignedBinary, string? expectedSigner)
     {
         Directory.CreateDirectory(to);
         var options = new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false, IgnoreInaccessible = false };
+        var matchedRequired = requiredSignedBinary is null;
         foreach (var entry in new DirectoryInfo(from).EnumerateFileSystemInfos("*", options))
         {
+            if (onlyBinary is not null && !entry.Name.Equals(onlyBinary, StringComparison.OrdinalIgnoreCase))
+                continue;
             var target = Path.Combine(to, entry.Name);
             if (entry.Attributes.HasFlag(FileAttributes.Directory))
             {
                 Refuse(entry.FullName, AdminCopySource.FolderRefusal(entry.Attributes));
-                CopyTree(entry.FullName, target, root);
+                CopyTree(entry.FullName, target, root, onlyBinary: null, requiredSignedBinary: null, expectedSigner);
                 continue;
             }
             using var file = SourceHandle.Open(entry.FullName, directory: false);
             Refuse(entry.FullName, AdminCopySource.Refusal(root, file.Attributes, file.Links, file.FinalPath));
+            var isRequiredBinary = requiredSignedBinary is not null && entry.Name.Equals(requiredSignedBinary, StringComparison.OrdinalIgnoreCase);
+            if (expectedSigner is not null && (isRequiredBinary || entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+            {
+                var identity = RecoveryHelperImage.TryVerifiedIdentity(entry.FullName, file.Handle.DangerousGetHandle());
+                if (identity is null || !string.Equals(identity.Value.Thumbprint, expectedSigner, StringComparison.OrdinalIgnoreCase))
+                    Refuse(entry.FullName, "does not carry a matching machine-trusted signature");
+            }
+            if (isRequiredBinary)
+                matchedRequired = true;
             using var source = new FileStream(file.Handle, FileAccess.Read);
             using var copy = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
             source.CopyTo(copy);
         }
+        if (!matchedRequired)
+            Refuse(Path.Combine(from, requiredSignedBinary!), "is missing");
     }
 
     static void Refuse(string path, string? reason)

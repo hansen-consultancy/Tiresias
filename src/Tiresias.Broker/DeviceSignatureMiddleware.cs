@@ -38,11 +38,18 @@ sealed class DeviceSignatureMiddleware(RequestDelegate next, DeviceKeys devices,
         }
 
         using var buffer = new MemoryStream();
-        await request.Body.CopyToAsync(buffer, context.RequestAborted);
-        if (buffer.Length > MaxBodyBytes)
+        var chunk = new byte[8192];
+        while (true)
         {
-            context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-            return;
+            var read = await request.Body.ReadAsync(chunk, context.RequestAborted);
+            if (read == 0)
+                break;
+            if (buffer.Length + read > MaxBodyBytes)
+            {
+                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                return;
+            }
+            buffer.Write(chunk, 0, read);
         }
 
         var now = time.GetUtcNow();

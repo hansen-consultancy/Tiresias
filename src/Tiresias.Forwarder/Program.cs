@@ -12,7 +12,7 @@ builder.Services.AddSingleton<IClientProcessLookup>(OperatingSystem.IsWindows() 
 builder.Services.AddSingleton<SvcForwarder>();
 builder.Services.AddHttpClient(SvcForwarder.ClientName)
     .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromMinutes(10))
-    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false });
 
 var app = builder.Build();
 

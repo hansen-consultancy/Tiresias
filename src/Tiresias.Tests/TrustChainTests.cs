@@ -428,6 +428,54 @@ public class TrustChainTests
         var parsed = TrustLinkJson.ParseChain(TrustLinkJson.WriteChain(chain))!;
         Assert.That(parsed.Select(TrustChain.Hash), Is.EqualTo(chain.Select(TrustChain.Hash)));
     }
+
+    [Test]
+    public void Add_device_cannot_introduce_a_paper_key()
+    {
+        var rogue = NewSigner("rogue-paper", hello: false);
+        Add(new AddDevice("alice", rogue.Describe(paper: true)), laptop, rogue);
+        AssertFails(TrustFailureKind.InvalidLink, 1);
+    }
+
+    [Test]
+    public void Revoking_a_paper_key_requires_hello_presence()
+    {
+        Add(new RevokeDevice("alice-paper"), WithoutHello(laptop));
+        AssertFails(TrustFailureKind.PresenceRequired, 1);
+    }
+
+    [Test]
+    public void Revoking_another_admins_key_requires_admin_threshold_and_presence_and_cannot_break_quorum()
+    {
+        var anna = Enrol("anna", admin: true, laptop);
+        var bob = Enrol("bob", admin: true, laptop);
+        Add(new SetPolicy(new(AdminThreshold: 2)), laptop);
+
+        // Single admin without threshold cannot revoke another admin's key.
+        Add(new RevokeDevice("anna-phone"), laptop);
+        AssertFails(TrustFailureKind.InsufficientAdminSignatures, 4);
+        chain.RemoveAt(4);
+
+        // Meeting threshold without Hello presence still fails.
+        Add(new RevokeDevice("anna-phone"), WithoutHello(laptop), WithoutHello(bob));
+        AssertFails(TrustFailureKind.PresenceRequired, 4);
+        chain.RemoveAt(4);
+
+        // Meeting threshold with Hello presence succeeds while >= 2 admins retain active keys.
+        Add(new RevokeDevice("anna-phone"), laptop, bob);
+        Assert.That(Valid().Devices.Keys, Does.Not.Contain("anna-phone"));
+
+        // Revoking bob's only key would leave only 1 admin with active keys, below AdminThreshold 2.
+        Add(new RevokeDevice("bob-phone"), laptop, bob);
+        AssertFails(TrustFailureKind.InvalidLink, 5);
+    }
+
+    [Test]
+    public void Null_required_device_refs_are_rejected_when_parsing_json()
+    {
+        var json = """[{"seq":0,"prev":"0000000000000000000000000000000000000000000000000000000000000000","time":1700000000,"kind":"genesis","body":{"tenant":"t","admin":"a","device":null,"paperKey":null,"policy":{"adminThreshold":1}},"sigs":[]}]""";
+        Assert.That(TrustLinkJson.ParseChain(Encoding.UTF8.GetBytes(json)), Is.Null);
+    }
 }
 
 /// <summary>The broker with a trust chain configured: the chain, not the static device list, decides who may sign.</summary>

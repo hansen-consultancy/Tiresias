@@ -164,7 +164,7 @@ public sealed record ReachGuide(ReachTopic Topic, bool DirectGrant = false, stri
         [
             new("Quit Docker Desktop when you don't use it: its pipe closes with it."),
             new("If you don't use Docker, leave the docker-users group, in a PowerShell run as administrator:",
-                $"Remove-LocalGroupMember -Group docker-users -Member \"{account}\"", Admin: true),
+                $"Remove-LocalGroupMember -Group docker-users -Member '{account.Replace("'", "''", StringComparison.Ordinal)}'", Admin: true),
             LeftGroupAtSignIn,
         ],
         ReachTopic.ContainerMounts =>
@@ -199,7 +199,7 @@ public sealed record ReachGuide(ReachTopic Topic, bool DirectGrant = false, stri
         _ =>
         [
             new("If you don't manage VMs, leave the Hyper-V Administrators group, in a PowerShell run as administrator:",
-                $"Remove-LocalGroupMember -SID S-1-5-32-578 -Member \"{account}\"", Admin: true),
+                $"Remove-LocalGroupMember -SID S-1-5-32-578 -Member '{account.Replace("'", "''", StringComparison.Ordinal)}'", Admin: true),
             LeftGroupAtSignIn,
             new("Inside each guest, turn on BitLocker with a virtual TPM, so its disk and checkpoints are ciphertext to the host."),
         ],
