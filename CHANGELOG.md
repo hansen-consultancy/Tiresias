@@ -48,6 +48,13 @@ its section below.
   devcontainer that name a variable not sealed for the folder now get the sealed ones, with a
   warning naming the rest, which keep their own value. Asking for a user name beside a sealed token
   works. It still fails when none of the names is sealed.
+- **NuGet advice no longer breaks restores.** The doctor stopped suggesting
+  `signatureValidationMode require`: GitHub Packages and Azure Artifacts don't sign, so with it every
+  package from them fails (NU3004). If you followed that advice and have a private feed, it now warns
+  and tells you to switch to `accept` and map each package to its source (`packageSourceMapping`).
+  A minimum publish age for NuGet is now a suggestion, not a warning, since it makes every floating
+  version such as `10.0.*` fail to restore (NU1020); `dotnet nuget update source nuget.org
+  --min-publish-age-hours 0` removes it.
 
 ## [0.6.0] - 2026-11-27
 

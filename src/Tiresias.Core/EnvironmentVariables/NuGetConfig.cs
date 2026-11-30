@@ -28,8 +28,11 @@ public sealed record NuGetConfigCredential(string Key, string? Source, string? U
     public string? UsernameVariable => NuGetConfig.VariableIn(Username);
 }
 
-/// <summary>A NuGet.Config's supply-chain settings: each source key with its minimum publish age in hours, and the signature validation mode as written.</summary>
-public sealed record NuGetSafeguards(IReadOnlyList<(string Source, int Hours)> Sources, string? SignatureValidationMode);
+/// <summary>
+/// A NuGet.Config's supply-chain settings: each source key with its minimum publish age in hours,
+/// the signature validation mode as written, and whether <c>packageSourceMapping</c> maps any source.
+/// </summary>
+public sealed record NuGetSafeguards(IReadOnlyList<(string Source, int Hours)> Sources, string? SignatureValidationMode, bool Mapped);
 
 /// <summary>
 /// Finds the credentials NuGet.Config files hold for package sources, and takes them out once the
@@ -88,7 +91,8 @@ public static class NuGetConfig
     /// <summary>
     /// The supply-chain settings in <paramref name="xml"/>: each source's minimum publish age in hours
     /// (<c>minPublishAgeHours</c>, NuGet 8; 0 when unset), the last entry of a key winning as NuGet's
-    /// does, and <c>signatureValidationMode</c>. <c>null</c> when it isn't a NuGet.Config.
+    /// does, <c>signatureValidationMode</c>, and whether a <c>packageSourceMapping</c> names a source.
+    /// <c>null</c> when it isn't a NuGet.Config.
     /// </summary>
     public static NuGetSafeguards? Safeguards(string xml)
     {
@@ -101,7 +105,8 @@ public static class NuGetConfig
             .ToArray();
         var mode = root.Element("config")?.Elements("add")
             .LastOrDefault(e => string.Equals((string?)e.Attribute("key"), "signatureValidationMode", StringComparison.OrdinalIgnoreCase))?.Attribute("value")?.Value;
-        return new(sources, mode);
+        var mapped = root.Element("packageSourceMapping")?.Elements("packageSource").Any(e => e.Elements("package").Any()) == true;
+        return new(sources, mode, mapped);
     }
 
     /// <summary>The sources with a push key under <c>apikeys</c>, which NuGet encrypts for the Windows account. Never the keys.</summary>

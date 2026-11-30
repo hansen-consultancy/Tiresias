@@ -245,8 +245,13 @@ public static partial class Doctor
     /// <summary>
     /// NuGet runs no install script with PackageReference, but a package's build targets run when
     /// the project builds, and nothing turns that off. Its minimum publish age (SDK 11) is set per
-    /// source in the user's NuGet.Config, and gates adding and updating packages, not a restore of a
-    /// version already pinned. Its version is the newest SDK's.
+    /// source in the user's NuGet.Config: it gates adding and updating packages, and refuses to
+    /// restore a floating version such as <c>10.0.*</c> of any package on a gated source (NU1020)
+    /// that <c>minPublishAgeExceptions</c> doesn't name. Since that breaks most solutions, the age is
+    /// suggested, not warned about. Signatures: <c>require</c> refuses every unsigned package, and
+    /// private feeds (GitHub Packages, Azure Artifacts) don't sign, so it is never suggested; with
+    /// several sources, mapping each package to its source is what stops a package pushed to another
+    /// feed under a known name. Its version is the newest SDK's.
     /// </summary>
     static IEnumerable<DoctorCheck> NuGet(DoctorToolchain tool)
     {
@@ -261,29 +266,43 @@ public static partial class Doctor
         // The fix names a source still ungated; any but nuget.org is a placeholder, so no private feed is printed.
         var ungated = sources.FirstOrDefault(s => s.Hours == 0).Source;
         var source = ungated is null || ungated.Equals("nuget.org", StringComparison.OrdinalIgnoreCase) ? "nuget.org" : "<source>";
+        const string Floating = "a floating version such as 10.0.* then fails to restore (NU1020) unless minPublishAgeExceptions names the package";
         if (gated > 0 && Before(version, 11, 0, 100))
             yield return Ignored("NuGet", label, "minPublishAgeHours", "the .NET 11 SDK", "install the .NET 11 SDK; your minPublishAgeHours then applies");
         else if (gated > 0 && gated == sources.Count)
             yield return Age("NuGet", DoctorStatus.Ok,
-                $"{label} adds and updates only packages at least {Days(sources.Min(s => s.Hours) / 24.0)} old (minPublishAgeHours on every source)");
+                $"{label} adds and updates only packages at least {Days(sources.Min(s => s.Hours) / 24.0)} old (minPublishAgeHours on every source); {Floating}");
         else if (version is null || version >= new Version(11, 0, 100))
-            yield return Age("NuGet", DoctorStatus.Warn,
-                gated > 0
+            yield return Age("NuGet", DoctorStatus.Ok,
+                (gated > 0
                     ? $"{label} gates {gated} of {sources.Count} sources by age: the others add a release the minute it is published"
-                    : $"{label} adds and updates to a release the minute it is published, before anyone has noticed a malicious one",
+                    : $"{label} adds and updates to a release the minute it is published, before anyone has noticed a malicious one")
+                + $". A minimum publish age stops that, but {Floating}",
                 new ChangeToolSetting($"dotnet nuget update source {source} --min-publish-age-hours {SuggestedDays * 24}"));
         else
-            yield return Age("NuGet", DoctorStatus.Warn,
-                $"{label} adds a release the minute it is published; a minimum publish age per source needs the .NET 11 SDK. Until then, a package such as NuGetCooldown can fail a build that resolves a new release",
+            yield return Age("NuGet", DoctorStatus.Ok,
+                $"{label} adds a release the minute it is published; a minimum publish age per source needs the .NET 11 SDK, and refuses floating versions such as 10.0.* (NU1020)",
                 new ChangeToolSetting($"install the .NET 11 SDK, then dotnet nuget update source {source} --min-publish-age-hours {SuggestedDays * 24}"));
 
-        // Every nuget.org package is repository-signed and checked on restore; require adds a pinned list of signers.
-        yield return string.Equals(config?.SignatureValidationMode, "require", StringComparison.OrdinalIgnoreCase)
-            ? new("NuGet signatures", DoctorStatus.Ok, $"{label} installs only packages signed by a trusted signer (signatureValidationMode: require)")
-            : new("NuGet signatures", DoctorStatus.Ok,
-                $"{label} checks a package's signature when it has one, and accepts an unsigned one. Requiring a trusted signer refuses a package from anyone else, such as one pushed to another feed under a known name",
-                new ChangeToolSetting("dotnet nuget trust source nuget.org, then dotnet nuget config set signatureValidationMode require"),
-                Kind: "package managers that accept unsigned packages");
+        var required = string.Equals(config?.SignatureValidationMode, "require", StringComparison.OrdinalIgnoreCase);
+        var others = sources.Count(s => !s.Source.Equals("nuget.org", StringComparison.OrdinalIgnoreCase));
+        if (required && others > 0)
+            yield return new("NuGet signatures", DoctorStatus.Warn,
+                $"{label} requires a trusted signer (signatureValidationMode: require), so a package from a feed that doesn't sign, such as GitHub Packages or Azure Artifacts, fails to restore (NU3004)",
+                new ChangeToolSetting("dotnet nuget config set signatureValidationMode accept, then map each package prefix to its source under packageSourceMapping in NuGet.Config"),
+                Kind: "package managers that refuse a private feed's packages");
+        else if (required)
+            yield return new("NuGet signatures", DoctorStatus.Ok, $"{label} installs only packages signed by a trusted signer (signatureValidationMode: require)");
+        else if (others > 0 && config!.Mapped)
+            yield return new("NuGet signatures", DoctorStatus.Ok,
+                $"{label} takes each package only from the source mapped to it (packageSourceMapping), and checks a package's signature when it has one");
+        else if (others > 0)
+            yield return new("NuGet signatures", DoctorStatus.Ok,
+                $"{label} takes a package from whichever source has it, so one pushed to another feed under a known name can replace it. Mapping each package to its source stops that",
+                new ChangeToolSetting("map each package prefix to its source under packageSourceMapping in NuGet.Config, and * to nuget.org"),
+                Kind: "package managers that take a package from any source");
+        else
+            yield return new("NuGet signatures", DoctorStatus.Ok, $"{label} checks a package's signature when it has one; nuget.org signs every package it serves");
     }
 
     /// <summary>

@@ -27,7 +27,7 @@ so and the setting alone decides.
 | pnpm | Off by default from 10 (`allowBuilds`); on again with `dangerouslyAllowAllBuilds` | `minimumReleaseAge` (minutes, 10.16+); a day by default from 11 | |
 | Yarn 2+ | Off by default from 4.14; `enableScripts` | `npmMinimalAgeGate` (minutes, or `7d`); a day by default from 4.15 | Yarn 1 has neither |
 | Bun | Only for packages a project trusts, or on Bun's own list of popular ones; `install.ignoreScripts` | `install.minimumReleaseAge` (seconds) | |
-| NuGet | None; a package's build targets run on build, and nothing stops that | `minPublishAgeHours` per source (.NET 11 SDK); gates add and update, not restoring a pinned version | `signatureValidationMode` `require` |
+| NuGet | None; a package's build targets run on build, and nothing stops that | `minPublishAgeHours` per source (.NET 11 SDK); gates add and update, and refuses a floating version (`10.0.*`) of any package on a gated source (NU1020) unless `minPublishAgeExceptions` names it | `packageSourceMapping` once there is more than one source; `signatureValidationMode` `require` with a private feed |
 | pip | Builds code from a source package; `only-binary = :all:` stops it | `uploaded-prior-to` (26.0; `P7D` from 26.1) | |
 | uv | As pip; `no-build` | `exclude-newer` (a duration from 0.9.17) | |
 | Go | None | None | `GOSUMDB=off` turns checksum checks off |
@@ -61,7 +61,8 @@ machine's default is.
 |---|---|---|
 | Install scripts run for every dependency | Warn | Update to the version that turns them off, or the tool's own setting |
 | No minimum release age | Warn | The tool's command for a week: `npm config set min-release-age 7`, `pnpm config set minimumReleaseAge 10080`, `yarn config set -H npmMinimalAgeGate 7d`, `dotnet nuget update source nuget.org --min-publish-age-hours 168`, `pip config set global.uploaded-prior-to P7D`, or the line to add for Bun, uv and Cargo. On a version without the setting, the update comes first |
-| Builds from source (pip, uv), unsigned packages accepted (NuGet) | Ok, with a fix | A suggestion: it can break a working setup, so it sorts last and doesn't count for the tray badge |
+| Builds from source (pip, uv), no release age (NuGet), sources not mapped (NuGet) | Ok, with a fix | A suggestion: it can break a working setup, so it sorts last and doesn't count for the tray badge. NuGet's age is one because it fails every floating version; mapping is `packageSourceMapping` in NuGet.Config, which has no command |
+| NuGet requires signed packages (`signatureValidationMode` `require`) beside a private feed | Warn | `dotnet nuget config set signatureValidationMode accept`, then map each package prefix to its source. GitHub Packages and Azure Artifacts don't sign, and `require` has no per-source exception, so every package from them fails with NU3004; `accept` still rejects a signature that doesn't verify |
 | A release age set on a version older than the setting (npm before 11.10, pnpm before 10.16, Bun before 1.3, NuGet before the .NET 11 SDK, pip before 26.0 or a duration before 26.1, a uv duration before 0.9.17, Cargo before 1.100) | Warn | The update; the setting then applies. Not for Yarn: a project picks its own Yarn, so the one on `PATH` says little |
 | Go checksums off, Gradle verification weakened | Warn | Remove the setting |
 
@@ -72,6 +73,21 @@ Every line is a developer line (`ForDevelopers`) and under **What can reach them
 A week is suggested because most malicious releases are found and pulled within days; a security
 fix is still a week late, which is why npm, pnpm, Yarn, Bun and NuGet all let a package be
 excluded from the age.
+
+NuGet's age has a cost the others don't: with `minPublishAgeHours` on a source, a project that
+asks for `10.0.*` of a package from it fails to restore (NU1020), so the age is suggested rather
+than warned about. `minPublishAgeExceptions` lets named packages float again
+(`<minPublishAgeExceptions><package pattern="Contoso.*" /></minPublishAgeExceptions>`, which also
+spares your own releases the week), but a solution that floats third-party packages such as
+`System.*` or `Microsoft.*` has to pin them or go without the age. Removing it:
+`dotnet nuget update source nuget.org --min-publish-age-hours 0`.
+
+Signatures: every nuget.org package is signed by nuget.org and checked on restore, so `require`
+adds little where nuget.org is the only source, and is never suggested. What stops a package
+pushed to another feed under a known name is `packageSourceMapping`: `*` to nuget.org and each
+in-house prefix to its own feed, so neither can serve the other's packages. Once the user's
+NuGet.Config maps sources, a project's own config that adds a source must map it too, or NuGet
+takes nothing from it.
 
 ## Not checked
 
