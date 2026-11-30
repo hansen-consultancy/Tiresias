@@ -503,7 +503,7 @@ public partial class App : Application
         var snapshot = await Task.Run(() => EnvironmentStore.ReadForDelivery(hello), ct);
         var endpoint = DevcontainerTickets.ForContainer(PlaceholderMinter.Endpoint);
         var (variables, missing, terms) = snapshot.SelectForCommand(devcontainer.Folder, request.Names, endpoint);
-        if (missing.Count > 0)
+        if (missing.Count > 0 && variables.Count == 0)
             return new(false, Message: Text.Format("Environment_NotSealed", string.Join(", ", missing)));
         if (variables.Count == 0)
             return new(true, new Dictionary<string, string>(), Text.Get("Environment_NoneSealed"));
@@ -530,7 +530,7 @@ public partial class App : Application
             return new(false, Message: Text.Get("Environment_Locked"));
         }
         host.RecordEnvironment(true, program, terms, null);
-        return new(true, delivery.Variables, Note(delivery));
+        return new(true, delivery.Variables, Note(delivery, missing));
     }
 
     /// <summary>
@@ -629,7 +629,7 @@ public partial class App : Application
         var snapshot = await Task.Run(() => EnvironmentStore.ReadForDelivery(hello), ct);
         var endpoint = PlaceholderMinter.Endpoint;
         var (variables, missing, terms) = snapshot.SelectForCommand(request.Directory, request.Names, endpoint);
-        if (missing.Count > 0)
+        if (missing.Count > 0 && variables.Count == 0)
             return new(false, Text.Format("Environment_NotSealed", string.Join(", ", missing)));
         // tir said so, but the app reads the file itself before naming the folder in consent.
         var devcontainer = request.Devcontainer is { } folder && await Task.Run(() => DevcontainerFolders.AsksForTicket(folder), ct) ? folder : null;
@@ -651,23 +651,34 @@ public partial class App : Application
             () => host.Keys.Hello == hello);
         host.RecordEnvironment(true, program, terms, caller);
         if (devcontainer is null)
-            return new(true, Note(delivery), Approved: true, Variables: delivery.Variables);
+            return new(true, Note(delivery, missing), Approved: true, Variables: delivery.Variables);
         try
         {
             await Devcontainers.EnsureStartedAsync();
         }
         catch (IOException e)
         {
-            return new(true, string.Join(Environment.NewLine, new[] { Note(delivery), e.Message }.OfType<string>()), Approved: true, Variables: delivery.Variables);
+            return new(true, string.Join(Environment.NewLine, new[] { Note(delivery, missing), e.Message }.OfType<string>()), Approved: true, Variables: delivery.Variables);
         }
         var given = new Dictionary<string, string>(delivery.Variables, StringComparer.OrdinalIgnoreCase)
         {
             [DevcontainerWire.TicketVariable] = devcontainerTickets.Mint(devcontainer),
         };
-        return new(true, Note(delivery), Approved: true, Variables: given);
+        return new(true, Note(delivery, missing), Approved: true, Variables: given);
     }
 
-    static string? Note(Delivery delivery) => delivery.Problems.Count > 0 ? string.Join(Environment.NewLine, delivery.Problems) : null;
+    /// <summary>
+    /// What to tell the caller beside the variables: delivery problems, and the names it asked for that
+    /// aren't sealed here. Those are skipped, not refused: Tiresias holds nothing for them, so the
+    /// program keeps its own value.
+    /// </summary>
+    static string? Note(Delivery delivery, IReadOnlyList<string> skipped)
+    {
+        var lines = delivery.Problems.ToList();
+        if (skipped.Count > 0)
+            lines.Add(Text.Format("Environment_Skipped", string.Join(", ", skipped)));
+        return lines.Count > 0 ? string.Join(Environment.NewLine, lines) : null;
+    }
 
     /// <summary>
     /// The terminal hook, on opening a terminal and on each change of folder. Asks again for new
@@ -762,7 +773,7 @@ public partial class App : Application
         if (approvedNow.Count > 0)
             host.RecordEnvironment(true, "terminal", approvedNow.Select(a =>
                 delivery.Variables.ContainsKey(a.Name) ? a.Describe() : $"{a.Describe()} (not delivered)"), shell.Program);
-        return new(true, string.Join(Environment.NewLine, new[] { note, Note(delivery) }.OfType<string>()) is { Length: > 0 } text ? text : null,
+        return new(true, string.Join(Environment.NewLine, new[] { note, Note(delivery, []) }.OfType<string>()) is { Length: > 0 } text ? text : null,
             Approved: true, Variables: delivery.Variables);
     }
 

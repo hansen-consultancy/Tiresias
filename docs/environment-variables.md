@@ -85,8 +85,10 @@ code page nor PowerShell's parser touches them.
 
 `tir run -- <command> [args...]` resolves the set for the current directory, asks once, and
 starts the command with the variables in its environment only. `--only NAME[,NAME...]` narrows
-that to the names given, in the dialog too; a name not sealed for that folder is an error rather
-than silently missing. The dialog's **Asked by** is `tir`, the program the app can verify on its
+that to the names given, in the dialog too. A name not sealed for that folder is skipped with a
+warning, and the command keeps whatever value it already has: Tiresias holds nothing for it, and a
+program that asks for a user name beside a token works. Only when none of the names is sealed is
+it an error, which is what a typo usually is. The dialog's **Asked by** is `tir`, the program the app can verify on its
 pipe; the heading names the command it is about to start. For scripts, CI-like runs, and
 shells without a hook (cmd, Git Bash).
 

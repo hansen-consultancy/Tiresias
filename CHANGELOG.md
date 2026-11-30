@@ -42,6 +42,13 @@ its section below.
   applications can run under the same executable, and the folder in the dialog is supplied by
   the requesting application.
 
+### Changed
+
+- **Asking for a name that isn't sealed no longer fails the whole request.** `tir run --only` and a
+  devcontainer that name a variable not sealed for the folder now get the sealed ones, with a
+  warning naming the rest, which keep their own value. Asking for a user name beside a sealed token
+  works. It still fails when none of the names is sealed.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added
