@@ -263,7 +263,8 @@ its device keys belong to that PC's Windows account.
 4. `tir run -- pwsh -NoProfile -Command '$env:DEMO_API_KEY'` asks in the app's dialog, which lists
    the variable names only, and prints the value once you allow it. With
    `tir run --only DEMO_API_KEY -- ...` the dialog lists just that one; `--only NOPE` fails with
-   **Not sealed for this folder: NOPE**.
+   **Not sealed for this folder: NOPE**, and `--only DEMO_API_KEY,NOPE` runs with
+   **Not sealed for this folder, left as they are: NOPE**.
 5. Tick it under **Sealed** and **Put back in Windows**; a new terminal has it again. Then
    `setx DEMO_API_KEY ""` or delete it in Windows settings.
 
