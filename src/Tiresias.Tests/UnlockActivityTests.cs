@@ -16,7 +16,7 @@ public class UnlockActivityTests
     public void TearDown() => File.Delete(path);
 
     [TestCase(HelloProblem.Cancelled, "Windows Hello prompt was cancelled.")]
-    [TestCase(HelloProblem.Expired, "Windows Hello prompt expired.")]
+    [TestCase(HelloProblem.NotAccepted, "Windows Hello did not accept the answer.")]
     public void Failed_prompts_appear_once_under_denied_app_activity(HelloProblem problem, string reason)
     {
         using var activity = new AuditLog(path, TimeProvider.System);

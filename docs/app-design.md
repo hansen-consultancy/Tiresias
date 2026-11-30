@@ -238,6 +238,18 @@ prompt keeps the keyboard and the card can't be mistaken for the prompt. It is o
 the prompt starts: the call waits (at most a second) for it to be drawn, and UAC's dimmed
 backdrop then shows it too.
 
+**Continue, when the app can't bring the prompt forward.** Windows accepts a Windows Hello answer
+only while its prompt is the foreground window: one left behind another app shows the face as
+recognised, then fails with `WINBIO_E_INVALID_TICKET` (`HelloProblem.NotAccepted`). The app brings
+the prompt forward itself, but Windows lets it only while the app owns the foreground. A request
+from `tir` or the NuGet plugin under a background process (an AI agent, a build) hands it no such
+right. So for a Hello prompt asked off the UI thread while another process is in front
+(`PromptGate`), the card tries to take the foreground; when Windows refuses, it shows **Continue
+with Windows Hello** and **Cancel**, and the request waits. The click gives the app the foreground,
+and the prompt then comes up in front. Cancel, closing the card, or five minutes without an answer
+fail the request as a cancelled prompt. This is the one card with something to click: it shows
+only when the prompt would otherwise fail.
+
 **One place.** Every Hello prompt goes through `HelloKeyWrapper.Prompt`, which asks
 `HelloPrompts.Announce` for the card first. The reason is ambient (`HelloPrompts.Because`), so it
 reaches the prompt through `Task.Run` and the agent's unlock without each signature carrying it.

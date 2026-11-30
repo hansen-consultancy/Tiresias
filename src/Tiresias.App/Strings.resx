@@ -944,17 +944,17 @@ Switch to this copy, {2}, from {3}? The other copy quits first, ending its lease
   <data name="Problem_HelloCancelled_Next" xml:space="preserve">
     <value>Try again when you're ready. Nothing was changed.</value>
   </data>
-  <data name="Problem_HelloExpired_Title" xml:space="preserve">
-    <value>The Windows Hello prompt expired</value>
+  <data name="Problem_HelloNotAccepted_Title" xml:space="preserve">
+    <value>Windows Hello didn't accept your answer</value>
   </data>
-  <data name="Problem_HelloExpired_What" xml:space="preserve">
-    <value>The prompt was answered too late. This happens when it waits for minutes behind other windows.</value>
+  <data name="Problem_HelloNotAccepted_What" xml:space="preserve">
+    <value>Windows showed your answer as recognised but didn't accept it, because its prompt wasn't the active window. Windows only accepts Windows Hello in the window you're working in.</value>
   </data>
-  <data name="Problem_HelloExpired_Why" xml:space="preserve">
+  <data name="Problem_HelloNotAccepted_Why" xml:space="preserve">
     <value>Tiresias stays locked, so apps asking for secrets are told to wait until you unlock.</value>
   </data>
-  <data name="Problem_HelloExpired_Next" xml:space="preserve">
-    <value>Try again and answer the prompt when it appears. A prompt Windows keeps behind other windows flashes in the taskbar.</value>
+  <data name="Problem_HelloNotAccepted_Next" xml:space="preserve">
+    <value>Try again. When another app is in front, Tiresias now asks you to click Continue first, which lets the prompt come to the front.</value>
   </data>
   <data name="Problem_HelloCredentialMissing_Title" xml:space="preserve">
     <value>The Windows Hello key for Tiresias is gone</value>
@@ -3272,6 +3272,12 @@ Close them, then choose the update in the tray menu again.</value>
   </data>
   <data name="Prompt_HeadingUac" xml:space="preserve">
     <value>Tiresias is asking for administrator rights</value>
+  </data>
+  <data name="Prompt_Continue" xml:space="preserve">
+    <value>Continue with Windows Hello</value>
+  </data>
+  <data name="Prompt_ClickFirst" xml:space="preserve">
+    <value>Windows only accepts Windows Hello in the window you're working in. Click Continue, then answer the prompt.</value>
   </data>
   <data name="Prompt_Unnamed" xml:space="preserve">
     <value>Tiresias needs your Windows Hello sign-in to go on.</value>

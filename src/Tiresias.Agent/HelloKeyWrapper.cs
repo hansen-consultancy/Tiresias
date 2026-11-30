@@ -145,7 +145,7 @@ public sealed partial class HelloKeyWrapper : IKeyWrapper, IDisposable
         }
         catch (COMException e) when (e.HResult == InvalidTicket)
         {
-            throw new HelloException(HelloProblem.Expired, "The Windows Hello prompt expired before it was answered.", e);
+            throw new HelloException(HelloProblem.NotAccepted, "Windows Hello did not accept the answer: its prompt was not the active window when it was answered.", e);
         }
         catch (COMException e)
         {
@@ -159,8 +159,9 @@ public sealed partial class HelloKeyWrapper : IKeyWrapper, IDisposable
     }
 
     /// <summary>
-    /// <c>WINBIO_E_INVALID_TICKET</c>: the gesture's ticket expired before the key used it, which is
-    /// what happens when a prompt waits out of sight for minutes and is answered late.
+    /// <c>WINBIO_E_INVALID_TICKET</c>: Windows issued no ticket for the gesture, or it expired. Windows
+    /// issues one only when its prompt is the foreground window as the answer comes, so a prompt
+    /// left behind another window shows "recognised" and then fails with this.
     /// </summary>
     const int InvalidTicket = unchecked((int)0x80098044);
 

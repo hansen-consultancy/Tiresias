@@ -42,6 +42,14 @@ its section below.
   applications can run under the same executable, and the folder in the dialog is supplied by
   the requesting application.
 
+### Fixed
+
+- **Windows Hello no longer fails with "prompt expired" when a program unlocks Tiresias.** When
+  `tir` or the NuGet plugin asked from a background program (an AI agent, a build) while Tiresias was
+  locked, Windows kept the Hello prompt behind the app you were in, showed your face as recognised,
+  then refused it. Tiresias now shows **Continue with Windows Hello** first when another app is in
+  front; click it, then answer the prompt. A refused answer now says so instead of "expired".
+
 ## [0.6.0] - 2026-11-27
 
 ### Added
