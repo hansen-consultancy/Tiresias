@@ -67,6 +67,7 @@
     <Compile Include="..\Tiresias.Agent\ServicePipeIdentity.cs" Link="Agent\ServicePipeIdentity.cs" />
     <Compile Include="..\Tiresias.Agent\HelloException.cs" Link="Agent\HelloException.cs" />
     <Compile Include="..\Tiresias.Agent\UnlockActivity.cs" Link="Agent\UnlockActivity.cs" />
+    <Compile Include="..\Tiresias.Agent\EnvironmentActivity.cs" Link="Agent\EnvironmentActivity.cs" />
     <Compile Include="..\Tiresias.Agent\DevcontainerEndpoint.cs" Link="Agent\DevcontainerEndpoint.cs" />
   </ItemGroup>
 

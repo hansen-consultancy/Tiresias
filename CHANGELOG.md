@@ -30,6 +30,12 @@ its section below.
   Sandbox, a Hyper-V VM, a process container (Microsoft's MXC) and a separate Windows account,
   strongest first, each saying what it still lets the tool reach.
 
+### Changed
+
+- **Activity names the command `tir run` ran.** An environment hand-over now shows the whole command
+  (`cmd /c dotnet nuget push …`) instead of just `cmd` or `pwsh`, and *Who* is the program that
+  started `tir`, not `tir.exe` itself.
+
 ### Security
 
 - SQL Server application grants now exclude the broker's lease records. Existing installations

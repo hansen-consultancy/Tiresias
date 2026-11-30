@@ -587,7 +587,7 @@ static class EnvCommand
 
         void Record(bool allowed, string? refusal)
         {
-            var entry = AgentHost.EnvironmentRecord(allowed, program, terms, "tir run (Windows Hello)");
+            var entry = EnvironmentActivity.Record(allowed, program, terms, "tir run (Windows Hello)", commandLine);
             activity.Append(refusal is null ? entry : entry with { Reason = $"{refusal} {entry.Reason}" });
         }
     }

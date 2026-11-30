@@ -638,18 +638,18 @@ public partial class App : Application
         else if (variables.Count == 0)
             return new(true, Text.Get("Environment_NoneSealed"), Approved: true, Variables: new Dictionary<string, string>());
         var program = request.Title ?? "tir run";
-        var approved = await consent!.AskEnvironmentAsync(program, request.Lines, terms, caller,
-            TirCaller(client), ct);
+        var asker = TirCaller(client);
+        var approved = await consent!.AskEnvironmentAsync(program, request.Lines, terms, caller, asker, ct);
         if (!approved)
         {
-            host.RecordEnvironment(false, program, terms, caller);
+            host.RecordEnvironment(false, program, terms, asker.Image ?? caller, request.Lines);
             return new(true, Approved: false);
         }
         // tir revokes these placeholders when the command exits.
         var delivery = await snapshot.DeliverAsync(variables, endpoint,
             (placeholder, _) => PlaceholderMinter.MintAsync(hello, placeholder, $"run:{program}", caller), PlaceholderMinter.RevokeAsync, ct,
             () => host.Keys.Hello == hello);
-        host.RecordEnvironment(true, program, terms, caller);
+        host.RecordEnvironment(true, program, terms, asker.Image ?? caller, request.Lines);
         if (devcontainer is null)
             return new(true, Note(delivery, missing), Approved: true, Variables: delivery.Variables);
         try
