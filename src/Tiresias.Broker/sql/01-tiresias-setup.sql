@@ -18,8 +18,10 @@
         ALTER ANY LOGIN, ALTER ANY CONNECTION and VIEW SERVER STATE. Module signing gives those
         rights to the procedures (including their dynamic SQL) and to nobody who calls anything else;
         there is no TRUSTWORTHY and no EXECUTE AS.
-      - The login tiresias_provisioner, whose only permission is EXECUTE on tir.BeginLease and
-        tir.EndLease. That is the credential the broker's vault holds for this instance.
+      - The login tiresias_provisioner, whose only permission is EXECUTE on tir.BeginLease,
+        tir.EndLease and tir.SchemaVersion. That is the credential the broker's vault holds for this instance.
+      - tir.SchemaVersion, stamped last. The broker reads it before each new login: below the
+        recommended version it warns, below the required one it refuses (docs/databases.md).
 
     Naming: temporary logins are tir_<leaseId>_<grant> (e.g. tir_3f9a0c1d2e4b5a69_read). The service
     principals deliberately start with "tiresias_", not "tir_", so the cleanup job and the logon
@@ -121,11 +123,12 @@ GO
 IF COL_LENGTH(N'tir.Lease', N'LoginSid') IS NULL
 BEGIN
     -- Legacy rows were writable by applications. Neither their identities nor their expiry times
-    -- can be carried forward. Rebuild only from confirmed temporary principals, already expired.
+    -- can be carried forward. Rebuild only from confirmed temporary principals, already expired
+    -- (a second back: datetime2(0) rounds to the nearest second, which may be ahead of now).
     DELETE FROM tir.Lease;
     ALTER TABLE tir.Lease ADD LoginSid varbinary(85) NOT NULL;
     EXEC (N'INSERT tir.Lease (LoginName, LoginSid, LeaseId, GrantName, CreatedAt, ExpiresAt)
-            SELECT LoginName, LoginSid, LeaseId, GrantName, SYSUTCDATETIME(), SYSUTCDATETIME() FROM tir.LeasePrincipal;');
+            SELECT LoginName, LoginSid, LeaseId, GrantName, SYSUTCDATETIME(), DATEADD(SECOND, -1, SYSUTCDATETIME()) FROM tir.LeasePrincipal;');
 END;
 GO
 IF CERT_ID(N'tiresias_signing') IS NULL
@@ -310,6 +313,19 @@ GRANT ALTER ANY LOGIN TO tiresias_signer;
 GRANT ALTER ANY CONNECTION TO tiresias_signer;
 GRANT VIEW SERVER STATE TO tiresias_signer;';
 EXEC (@Sql);
+GO
+
+------------------------------------------------------------------------------------------------
+-- 4. The schema version, stamped last: a database reports it only once everything above is in.
+--    Bump it when a change to this script needs a re-run, with SqlSchema.Current in the broker and
+--    an Upgrade line in CHANGELOG.md. A database without tir.SchemaVersion counts as version 1.
+------------------------------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE tir.SchemaVersion
+    @Version int OUTPUT
+AS
+    SET @Version = 2;
+GO
+GRANT EXECUTE ON OBJECT::tir.SchemaVersion TO tiresias_provisioner;
 GO
 
 COMMIT;

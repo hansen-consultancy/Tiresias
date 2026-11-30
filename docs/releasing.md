@@ -43,6 +43,16 @@ restarts.
    checksums inside it. The first time, ghcr.io creates the package private: make it public once
    in the organisation's package settings, or containers can't pull it.
 
+## Upgrade notes
+
+A change that needs administrators to do something after updating gets a line under `### Upgrade` in
+the `## [Unreleased]` section, in the same PR, saying what to do and linking the steps. The SQL
+setup script is one: a change to `src/Tiresias.Broker/sql/01-tiresias-setup.sql` that needs a re-run
+bumps its `SET @Version` and `SqlSchema.Current` (a test pins them together), raises
+`SqlSchema.Recommended` (or `Required`, when the broker can no longer work without it), and adds
+the Upgrade line pointing at the script header's steps. CI's SQL step upgrades from the newest
+`app-v*` tag's script to the current one.
+
 The NuGet workflow needs nuget.org trusted publishing (the `nuget` environment and the
 `NUGET_USER` secret, see `release.yml`). The app workflow needs the one-time Azure setup below.
 Without it, the workflow stops at its first step and names each missing variable. It never

@@ -45,6 +45,10 @@ public interface ISqlGateway
 
     /// <summary>Drops the lease's temporary logins and forgets their passwords. Never throws; the SQL Agent job is the backstop.</summary>
     Task EndLeaseAsync(string leaseId);
+
+    /// <summary>The database's <c>tir.SchemaVersion</c>, read as the provisioner; <see cref="SqlSchema.Unversioned"/> when it has none.</summary>
+    /// <exception cref="SqlStatementException">SQL Server couldn't be reached or refused the provisioner.</exception>
+    Task<int> SchemaVersionAsync(string provisionerConnectionString, CancellationToken ct);
 }
 
 /// <summary><c>POST /sql/{instance}/{grant}</c> with <c>{ sql, parameters }</c> → <c>{ rows, truncated, recordsAffected }</c>.</summary>
@@ -80,6 +84,10 @@ sealed partial class SqlEndpoint(BrokerState state, ISqlGateway gateway, IOption
                 allowed.Complete(StatusCodes.Status200OK);
                 return Results.Ok(new { rows = result.Rows, truncated = result.Truncated, recordsAffected = result.RecordsAffected });
             }
+            catch (SqlSchemaTooOldException e)
+            {
+                return SchemaTooOld(allowed, e);
+            }
             catch (SqlStatementException e)
             {
                 allowed.Complete(StatusCodes.Status422UnprocessableEntity, $"sql-error {e.Number}");
@@ -106,12 +114,49 @@ sealed partial class SqlEndpoint(BrokerState state, ISqlGateway gateway, IOption
                 allowed.Complete(StatusCodes.Status200OK);
                 return Results.Ok(new { connectionString = login.ConnectionString, expiresAt = login.ExpiresAt.ToUnixTimeSeconds() });
             }
+            catch (SqlSchemaTooOldException e)
+            {
+                return SchemaTooOld(allowed!, e);
+            }
             catch (SqlStatementException e)
             {
                 allowed!.Complete(StatusCodes.Status502BadGateway, $"sql-error {e.Number}");
                 return Results.Json(new { reason = "sql-error", number = e.Number, message = e.Message }, statusCode: StatusCodes.Status502BadGateway);
             }
         }
+    }
+
+    /// <summary>
+    /// <c>GET /sql-schema/{service}</c>, device-signed: the version of the Tiresias setup in the
+    /// service's database → <c>{ version, required, recommended }</c>, for <c>tir doctor</c>.
+    /// </summary>
+    public async Task<IResult> HandleSchemaAsync(HttpContext context, string service)
+    {
+        var (allowed, refusal) = state.AuthorizeSqlSchema(service, (string)context.Items[DeviceSignatureMiddleware.DeviceItem]!);
+        if (refusal is not null)
+            return Results.Json(new { refusal.Reason, refusal.ElevationNeeded }, statusCode: refusal.Status);
+
+        using (allowed)
+        {
+            try
+            {
+                var version = await gateway.SchemaVersionAsync(allowed!.TakeSecret(), context.RequestAborted);
+                allowed.Complete(StatusCodes.Status200OK, $"version {version}");
+                return Results.Ok(new { version, required = SqlSchema.Required, recommended = SqlSchema.Recommended });
+            }
+            catch (SqlStatementException e)
+            {
+                allowed!.Complete(StatusCodes.Status502BadGateway, $"sql-error {e.Number}");
+                return Results.Json(new { reason = "sql-error", number = e.Number }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        }
+    }
+
+    static IResult SchemaTooOld(AllowedRequest allowed, SqlSchemaTooOldException e)
+    {
+        allowed.Complete(StatusCodes.Status409Conflict, $"sql-schema {e.Version}");
+        return Results.Json(new { reason = "sql-schema-too-old", version = e.Version, required = SqlSchema.Required, message = e.Message },
+            statusCode: StatusCodes.Status409Conflict);
     }
 
     /// <returns><c>false</c> for a value with no single SQL scalar meaning (an object or array).</returns>
@@ -237,6 +282,37 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
         }
     }
 
+    public async Task<int> SchemaVersionAsync(string provisionerConnectionString, CancellationToken ct)
+    {
+        try
+        {
+            await using var connection = new SqlConnection(AsBroker(provisionerConnectionString));
+            await connection.OpenAsync(ct);
+            return await SchemaVersionAsync(connection, ct);
+        }
+        catch (SqlException e)
+        {
+            throw new SqlStatementException(e.Number, e.Message);
+        }
+    }
+
+    /// <summary>Error 2812: no such procedure, a database set up before the version was stamped.</summary>
+    static async Task<int> SchemaVersionAsync(SqlConnection connection, CancellationToken ct)
+    {
+        await using var command = new SqlCommand("tir.SchemaVersion", connection) { CommandType = CommandType.StoredProcedure };
+        var version = command.Parameters.Add("@Version", SqlDbType.Int);
+        version.Direction = ParameterDirection.Output;
+        try
+        {
+            await command.ExecuteNonQueryAsync(ct);
+        }
+        catch (SqlException e) when (e.Number == 2812)
+        {
+            return SqlSchema.Unversioned;
+        }
+        return version.Value is int stamped ? stamped : SqlSchema.Unversioned;
+    }
+
     public void Dispose() => gate.Dispose();
 
     /// <summary>What the server's audit (APP_NAME(), DDL trigger logs, sessions) shows for the broker's own connections.</summary>
@@ -257,6 +333,17 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
 
             await using var connection = new SqlConnection(AsBroker(target.ProvisionerConnectionString));
             await connection.OpenAsync(ct);
+            // Before creating anything, so a database whose setup is too old fails here, not mid-lease.
+            var schema = await SchemaVersionAsync(connection, ct);
+            switch (SqlSchema.Assess(schema))
+            {
+                case SqlSchemaStatus.Refused:
+                    logger.LogError("{Problem} No login issued for {Instance}", SqlSchema.Describe(schema, connection.Database), target.Instance);
+                    throw new SqlSchemaTooOldException(schema, connection.Database);
+                case SqlSchemaStatus.Outdated:
+                    logger.LogWarning("{Problem}", SqlSchema.Describe(schema, connection.Database));
+                    break;
+            }
             await using var command = new SqlCommand("tir.BeginLease", connection) { CommandType = CommandType.StoredProcedure };
             command.Parameters.Add("@LeaseId", SqlDbType.VarChar, 32).Value = target.LeaseId;
             command.Parameters.Add("@Grant", SqlDbType.VarChar, 16).Value = target.Grant;

@@ -62,6 +62,27 @@ logins expired. Run `EXEC tir.DropExpired` in the updated database, then resume 
 cleanup schedule and obtain fresh leases. New leases record the SQL login SID at issuance and
 use that identity during cleanup.
 
+### Setup version
+
+The setup script stamps its version last, as the procedure `tir.SchemaVersion` (the provisioner
+may run it; `EXEC tir.SchemaVersion @v OUTPUT` shows it). A database set up by 0.6.0 or earlier,
+which has no such procedure, counts as version 1. The broker reads the version before each new
+temporary login, and for `tir doctor` (`GET /sql-schema/{service}`, device-signed), as the
+provisioner, and changes nothing: the broker never gets DDL rights, and the scripts stay
+provisioning an administrator applies by hand.
+
+| Version | Broker | `tir doctor` |
+|---|---|---|
+| Below *required* | refuses the login (`409`, `sql-schema-too-old`), before creating anything, and logs an error | fails, naming the service |
+| Below *recommended* | issues the login and logs a warning | warns, naming the service |
+| Recommended or newer | issues the login | ok, with the version |
+
+Today the current and recommended version is 2 and the required one is 1, so a database set up by
+0.6.0 keeps working. To upgrade, follow the steps above or the header of
+`01-tiresias-setup.sql`. A release that raises the version says so under *Upgrade* in
+`CHANGELOG.md`. CI applies the newest released script and then the current one, and checks that
+leases still work.
+
 ### Shape
 
 1. The vault service is the existing one (`mssql://`), with a new grant flag **`login`**: this

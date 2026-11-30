@@ -143,6 +143,12 @@ public interface IDoctorProbe
     /// <summary>The broker's answer to <c>/clearance</c> for the service; <c>null</c> when it didn't answer. Never prompts.</summary>
     Task<DoctorBrokerAnswer?> RavenClearanceAsync(string service) => Task.FromResult<DoctorBrokerAnswer?>(null);
 
+    /// <summary>The slugs of the vault's SQL Server services (<c>mssql://</c>).</summary>
+    IEnumerable<string> SqlServices() => [];
+
+    /// <summary>The broker's answer to <c>/sql-schema</c> for the service; <c>null</c> when it didn't answer. Never prompts.</summary>
+    Task<DoctorBrokerAnswer?> SqlSchemaAsync(string service) => Task.FromResult<DoctorBrokerAnswer?>(null);
+
     /// <summary>The sealed environment's deliveries, by name; <c>null</c> while locked. See <see cref="Doctor.KeysAsValues"/>.</summary>
     DoctorEnvironment? SealedEnvironment => null;
 
@@ -296,6 +302,10 @@ public static partial class Doctor
         foreach (var certificate in ravenCertificates)
             clearances.Add((certificate, brokerStatus is null ? null : await probe.RavenClearanceAsync(certificate.Service)));
         checks.AddRange(RavenClearance(clearances));
+        var schemas = new List<(string, DoctorBrokerAnswer?)>();
+        foreach (var service in probe.SqlServices())
+            schemas.Add((service, brokerStatus is null ? null : await probe.SqlSchemaAsync(service)));
+        checks.AddRange(SqlSchema(schemas));
         checks.AddRange(KeysAsValues(probe.SealedEnvironment));
         ForDevelopers(checks, developer);
         // A program blocked for using a decoy is that finding, not "This wasn't me"'s.

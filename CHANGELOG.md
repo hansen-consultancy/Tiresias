@@ -8,8 +8,18 @@ its section below.
 
 ## [Unreleased]
 
+### Upgrade
+
+- **SQL Server: re-run the setup script (schema version 2).** On each target database, apply
+  `01-tiresias-setup.sql` following the upgrade steps in its header. Until then leases still work,
+  but the broker logs a warning and `tir doctor` lists the database. [SQL Server setup version](docs/databases.md#setup-version)
+
 ### Added
 
+- **The SQL setup has a version, and the broker checks it.** Before issuing a login the broker
+  reads which version of the setup script a database has: behind the recommended version it warns,
+  behind the required one it refuses the login and says to re-run the script. `tir doctor` shows
+  each SQL service's version.
 - **Check for updates when you want.** The tray menu and About have **Check for updates**, which asks
   GitHub right away instead of waiting for the daily check, then offers the update or says you have
   the latest version.
