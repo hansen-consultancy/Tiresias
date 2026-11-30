@@ -21,6 +21,12 @@ public static partial class Foreground
         return false;
     }
 
+    /// <summary>Whether a window of this process is the foreground window, so it may bring others forward.</summary>
+    public static bool IsOurs() =>
+        GetForegroundWindow() is var window and not 0
+        && GetWindowThreadProcessId(window, out var process) != 0
+        && process == (uint)Environment.ProcessId;
+
     /// <summary>Flashes until the window comes to the front.</summary>
     static void Flash(nint window)
     {
@@ -41,6 +47,9 @@ public static partial class Foreground
 
     [LibraryImport("user32.dll")]
     private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint process);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -9,7 +9,8 @@
         Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
         Icon="pack://application:,,,/Tiresias;component/Assets/tiresias.ico">
-  <!-- Nothing to click: it says why the prompt Windows is about to show, and goes when that prompt is answered. -->
+  <!-- Normally nothing to click: it says why the prompt Windows is about to show, and goes when that prompt is answered.
+       The one exception, Continue, shows only when the app can't bring the prompt to the front (PromptGate). -->
   <Grid Margin="20,16,20,18">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="Auto" />
@@ -20,6 +21,14 @@
     <StackPanel Grid.Column="1">
       <TextBlock x:Name="Heading" Style="{StaticResource SubtitleText}" AutomationProperties.HeadingLevel="Level1" />
       <TextBlock x:Name="Reason" Style="{StaticResource BodyText}" Margin="0" />
+      <StackPanel x:Name="ClickFirst" Visibility="Collapsed">
+        <TextBlock Style="{StaticResource BodyText}" Margin="0,8,0,0" Text="{l:S Prompt_ClickFirst}" />
+        <StackPanel Style="{StaticResource ButtonRow}">
+          <Button x:Name="ContinueButton" Style="{DynamicResource AccentButtonStyle}" Padding="12,6" IsDefault="True"
+                  Content="{l:S Prompt_Continue}" Click="OnContinue" />
+          <Button Style="{StaticResource RowButton}" IsCancel="True" Content="{l:S Common_Cancel}" Click="OnCancel" />
+        </StackPanel>
+      </StackPanel>
     </StackPanel>
   </Grid>
 </Window>
