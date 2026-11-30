@@ -238,7 +238,71 @@ public class SupplyChainTests
         var lines = Lines(Tool(Toolchain.NuGet, "11.0.100", GatedNuGet, "NuGet.Config"));
 
         Assert.That(lines.Values.Select(c => (c.Status, c.IsFinding)), Is.All.EqualTo((DoctorStatus.Ok, false)));
-        Assert.That(lines["NuGet release age"].Detail, Does.Contain("7 days"));
+        Assert.That(lines["NuGet release age"].Detail, Does.Contain("7 days").And.Contain("NU1020"));
+    }
+
+    [Test]
+    public void NuGet_release_age_is_suggested_since_it_refuses_floating_versions()
+    {
+        var line = Lines(Tool(Toolchain.NuGet, "11.0.100",
+            "<configuration><packageSources><add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" /></packageSources></configuration>", "NuGet.Config"))["NuGet release age"];
+
+        Assert.That(line.Status, Is.EqualTo(DoctorStatus.Ok));
+        Assert.That(line.IsFinding, "a suggestion, not a warning");
+        Assert.That(line.Detail, Does.Contain("NU1020"));
+        Assert.That(line.Fix!.Instruction, Is.EqualTo("dotnet nuget update source nuget.org --min-publish-age-hours 168"));
+    }
+
+    static Dictionary<string, DoctorCheck> NuGetLines(string config) =>
+        Lines(Tool(Toolchain.NuGet, "11.0.100", $"<configuration>{config}</configuration>", "NuGet.Config"));
+
+    const string TwoSources = """
+        <packageSources>
+          <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+          <add key="corp" value="https://pkgs.example.com/feed/index.json" />
+        </packageSources>
+        """;
+
+    const string Mapping = """
+        <packageSourceMapping>
+          <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+          <packageSource key="corp"><package pattern="Contoso.*" /></packageSource>
+        </packageSourceMapping>
+        """;
+
+    const string Require = "<config><add key=\"signatureValidationMode\" value=\"require\" /></config>";
+
+    [Test]
+    public void NuGet_requiring_signers_with_a_private_feed_warns_and_points_to_accept_and_mapping()
+    {
+        foreach (var config in new[] { TwoSources + Require, TwoSources + Mapping + Require })
+        {
+            var line = NuGetLines(config)["NuGet signatures"];
+
+            Assert.That(line.Status, Is.EqualTo(DoctorStatus.Warn));
+            Assert.That(line.Detail, Does.Contain("NU3004").And.Not.Contain("example.com"));
+            Assert.That(line.Fix!.Instruction, Does.StartWith("dotnet nuget config set signatureValidationMode accept").And.Contain("packageSourceMapping"));
+        }
+    }
+
+    [Test]
+    public void NuGet_with_a_private_feed_suggests_mapping_until_sources_are_mapped()
+    {
+        var unmapped = NuGetLines(TwoSources)["NuGet signatures"];
+        var mapped = NuGetLines(TwoSources + Mapping)["NuGet signatures"];
+
+        Assert.That((unmapped.Status, unmapped.IsFinding), Is.EqualTo((DoctorStatus.Ok, true)));
+        Assert.That(unmapped.Fix!.Instruction, Does.Contain("packageSourceMapping"));
+        Assert.That((mapped.Status, mapped.IsFinding), Is.EqualTo((DoctorStatus.Ok, false)));
+        Assert.That(mapped.Detail, Does.Contain("packageSourceMapping"));
+    }
+
+    [Test]
+    public void NuGet_on_nuget_org_alone_suggests_nothing_for_signatures()
+    {
+        Assert.That(NuGetLines("<packageSources><add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" /></packageSources>")["NuGet signatures"].IsFinding, Is.False);
+        Assert.That(NuGetLines("<packageSources><add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" /></packageSources>" + Require)["NuGet signatures"].Status,
+            Is.EqualTo(DoctorStatus.Ok));
     }
 
     [Test]
@@ -247,8 +311,8 @@ public class SupplyChainTests
         var lines = Lines(Tool(Toolchain.NuGet, "10.0.203", "<configuration><packageSources><add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" /></packageSources></configuration>", "NuGet.Config"));
 
         Assert.That(lines["NuGet release age"].Fix!.Instruction, Does.StartWith("install the .NET 11 SDK"));
+        Assert.That(lines["NuGet release age"].Status, Is.EqualTo(DoctorStatus.Ok));
         Assert.That(lines["NuGet signatures"].Status, Is.EqualTo(DoctorStatus.Ok));
-        Assert.That(lines["NuGet signatures"].IsFinding, "a suggestion, not a warning");
     }
 
     [Test]
@@ -357,6 +421,10 @@ public class SupplyChainTests
 
         Assert.That(safeguards.Sources, Is.EqualTo(new[] { ("nuget.org", 168) }));
         Assert.That(safeguards.SignatureValidationMode, Is.EqualTo("require"));
+        Assert.That(safeguards.Mapped, Is.False);
+        Assert.That(NuGetConfig.Safeguards($"<configuration>{TwoSources}{Mapping}</configuration>")!.Mapped, Is.True);
+        Assert.That(NuGetConfig.Safeguards("<configuration><packageSourceMapping><packageSource key=\"corp\" /></packageSourceMapping></configuration>")!.Mapped, Is.False,
+            "a source with no pattern maps nothing");
         Assert.That(NuGetConfig.Safeguards("not xml"), Is.Null);
     }
 }
