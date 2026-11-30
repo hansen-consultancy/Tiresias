@@ -29,6 +29,9 @@ its section below.
   **Run a tool whose plugins I don't fully trust** (try "LINQPad" or "untrusted plugins"): Windows
   Sandbox, a Hyper-V VM, a process container (Microsoft's MXC) and a separate Windows account,
   strongest first, each saying what it still lets the tool reach.
+- **A process container, ready made.** That advice's process container option now points at
+  [Peribolos](https://github.com/hansen-consultancy/Peribolos), which runs LINQPad and other tools in one with a ready policy and marks
+  each contained window. Search "MXC" or "Peribolos" to find it.
 
 ### Changed
 

@@ -365,6 +365,11 @@ references or an IDE with its extensions, can't move into a container. For it, `
     Writing to any of them would let a plugin out. Compiling off the Dev Drive costs it full
     antivirus scanning.
 
+  [Peribolos](https://github.com/hansen-consultancy/Peribolos) does this for a tool: it ships a definition per app (LINQPad's with the
+  grants above), starts it through MXC's `wxc-exec.exe`, marks every contained window by its
+  token, and adds a *(contained)* Start-menu shortcut. Its `denials` command lists what a new
+  app was refused, to grow a definition one grant at a time.
+
   The GPU stays usable: a local image generator (ComfyUI, CUDA) ran at full speed inside one,
   ready in seconds where Windows Sandbox took minutes. A tool that serves its own web UI can't be
   reached by the user's browser, though: Windows drops connections from the host to a listener in
