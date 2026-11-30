@@ -51,8 +51,9 @@ its section below.
   - Trust-chain verification rejects `AddDevice` links introducing paper keys, rejects null required
     device references, and requires Windows Hello presence and `AdminThreshold` quorum when revoking
     paper keys or another administrator's keys (never dropping active admins below threshold).
-    These revoke rules apply to links dated from 2026-12-01, and links from then on must keep time
-    order, so chains signed before still verify.
+    These revoke rules apply to links dated from 2026-12-01 and to every link past a reader's
+    accepted chain head, and links from then on must keep time order, so chains signed before
+    still verify.
   - Policy binding (`tiresias/v2/policy-binding`) now commits to the service's ordered grant names
     so sibling grant reordering cannot bypass positional ceilings without Hello approval. Secrets
     bound under v1 keep opening under the policy they were approved for and are rebound to v2 by
@@ -67,8 +68,8 @@ its section below.
     `BUILTIN\Administrators` membership on elevated ops, checks the owner when an audit rule is
     reached through a folder link, caps `events.wait` separately from admin ops and per user,
     requires a machine-trusted signature on every copied executable and Tiresias's own signer on
-    its own, matches user-writable Tiresias paths to the publisher (and trusts nothing when a signed
-    build's own signature fails to verify), and checks
+    its own, matches user-writable Tiresias paths to the publisher (and trusts nothing, and installs
+    nothing, when a signed build's own signature fails to verify or can't be read), and checks
     TCP state and loopback addresses in `TcpConnectionOwner`.
   - Named-pipe caller identification now uses kernel-backed `QueryFullProcessImageNameW`; control
     pipe requests verify helper binaries and check program blocks on `environment` and `consent`;

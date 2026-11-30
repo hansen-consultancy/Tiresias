@@ -172,6 +172,25 @@ namespace Tiresias.Agent
 
         public static (string Thumbprint, string Subject)? CurrentProcessSigner => CurrentIdentity.Value;
 
+        /// <summary>A local build with no Authenticode signature at all, as <c>Tiresias.Agent</c>'s copy decides it.</summary>
+        public static bool UnsignedBuild => CurrentProcessSigner is null && !CarriesSignature.Value;
+
+        static readonly Lazy<bool> CarriesSignature = new(() =>
+        {
+            if (Environment.ProcessPath is not { Length: > 0 } path)
+                return true;
+            try
+            {
+                using var stream = File.OpenRead(path);
+                using var image = new System.Reflection.PortableExecutable.PEReader(stream);
+                return image.PEHeaders.PEHeader is not { CertificateTableDirectory.Size: 0 };
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+            {
+                return true;
+            }
+        });
+
         internal static (string Thumbprint, string Subject)? TryVerifiedIdentity(string? path)
         {
             if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))

@@ -81,6 +81,12 @@ public static class TrustChainVerifier
     /// a quorum left standing. Chains replay from genesis, so links signed before then are held to
     /// the rules they were signed under, or every existing chain with such a revoke would fail.
     /// </summary>
+    /// <remarks>
+    /// A link's time is what its signers say. Links past the reader's accepted head are held to the
+    /// strict rules whatever they claim, and from the first link dated after this, time can't run
+    /// backward. What stays open: a reader with no accepted head, on a chain whose newest link
+    /// predates this, accepts a backdated revoke under the old rules.
+    /// </remarks>
     internal static readonly DateTimeOffset StrictRevokeFrom = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>
@@ -106,7 +112,7 @@ public static class TrustChainVerifier
         if (links.Count == 0 || TrustChain.Hash(links[0]) != pinnedGenesisHash)
             return Fail(TrustFailureKind.GenesisMismatch, 0, "genesis does not match the pinned hash");
 
-        var replay = new Replay();
+        var replay = new Replay(previouslyAcceptedHead?.Seq);
         var prev = TrustChain.ZeroHash;
         for (var i = 0; i < links.Count; i++)
         {
@@ -124,7 +130,8 @@ public static class TrustChainVerifier
 
     static TrustVerification Fail(TrustFailureKind kind, long seq, string detail) => new(null, new(kind, seq, detail));
 
-    sealed class Replay
+    /// <param name="acceptedSeq">The last link this reader already accepted; every link past it is new to it, so the strict revoke rules hold there whatever date the link claims.</param>
+    sealed class Replay(long? acceptedSeq = null)
     {
         string tenant = "";
         TrustPolicy policy = new();
@@ -153,7 +160,7 @@ public static class TrustChainVerifier
                 return Failed(TrustFailureKind.InvalidLink, "link time moves backward");
             if (link.Time > latest)
                 latest = link.Time;
-            strictRevoke = link.Time >= StrictRevokeFrom;
+            strictRevoke = link.Time >= StrictRevokeFrom || seq > acceptedSeq;
 
             // Keys this link introduces.
             var introduced = new Dictionary<string, TrustedDevice>();

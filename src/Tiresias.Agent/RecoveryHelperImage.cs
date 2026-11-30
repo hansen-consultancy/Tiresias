@@ -176,19 +176,23 @@ public sealed unsafe partial class RecoveryHelperImage : IDisposable
 
     static readonly Lazy<bool> CarriesSignature = new(() => HasSignatureTable(Environment.ProcessPath));
 
+    /// <summary>
+    /// Whether <paramref name="path"/> has an Authenticode signature table. Anything that can't be
+    /// read counts as signed: only a file seen to carry no signature makes an unsigned build.
+    /// </summary>
     internal static bool HasSignatureTable(string? path)
     {
         if (string.IsNullOrEmpty(path))
-            return false;
+            return true;
         try
         {
             using var stream = File.OpenRead(path);
             using var image = new PEReader(stream);
-            return image.PEHeaders.PEHeader is { CertificateTableDirectory.Size: > 0 };
+            return image.PEHeaders.PEHeader is not { CertificateTableDirectory.Size: 0 };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
         {
-            return false;
+            return true;
         }
     }
 

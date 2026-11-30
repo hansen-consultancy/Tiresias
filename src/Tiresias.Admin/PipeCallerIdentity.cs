@@ -122,17 +122,20 @@ static partial class PipeCallerIdentity
 
     static readonly Lazy<string?> ServiceSignerSubject = new(() => MachineTrustedSubject(Environment.ProcessPath));
 
+    /// <summary>Whether the service's image has a signature table; one that can't be read counts as signed.</summary>
     static readonly Lazy<bool> ServiceCarriesSignature = new(() =>
     {
+        if (Environment.ProcessPath is not { Length: > 0 } path)
+            return true;
         try
         {
-            using var stream = File.OpenRead(Environment.ProcessPath!);
+            using var stream = File.OpenRead(path);
             using var image = new System.Reflection.PortableExecutable.PEReader(stream);
-            return image.PEHeaders.PEHeader is { CertificateTableDirectory.Size: > 0 };
+            return image.PEHeaders.PEHeader is not { CertificateTableDirectory.Size: 0 };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
         {
-            return false;
+            return true;
         }
     });
 

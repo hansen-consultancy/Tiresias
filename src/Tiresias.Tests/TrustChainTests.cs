@@ -498,6 +498,16 @@ public class TrustChainTests
     }
 
     [Test]
+    public void A_backdated_revoke_past_the_accepted_head_is_held_to_the_stricter_rules()
+    {
+        var accepted = new ChainHead(0, TrustChain.Hash(chain[0]));
+        Add(new RevokeDevice("alice-paper"), WithoutHello(laptop));
+
+        Assert.That(Verify(accepted).Failure?.Kind, Is.EqualTo(TrustFailureKind.PresenceRequired));
+        Assert.That(Verify().Failure, Is.Null, "a reader with no accepted head: the residual window");
+    }
+
+    [Test]
     public void Null_required_device_refs_are_rejected_when_parsing_json()
     {
         var json = """[{"seq":0,"prev":"0000000000000000000000000000000000000000000000000000000000000000","time":1700000000,"kind":"genesis","body":{"tenant":"t","admin":"a","device":null,"paperKey":null,"policy":{"adminThreshold":1}},"sigs":[]}]""";

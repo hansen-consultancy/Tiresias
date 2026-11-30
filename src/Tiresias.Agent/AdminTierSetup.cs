@@ -115,6 +115,8 @@ public static class AdminTierSetup
     internal static void CopyFiles(string from, string to, string? onlyBinary = null, string? requiredSignedBinary = null)
     {
         var expectedSigner = RecoveryHelperImage.CurrentProcessSigner?.Thumbprint;
+        if (expectedSigner is null && !RecoveryHelperImage.UnsignedBuild)
+            Refuse(Environment.ProcessPath ?? "this installer", "carries a signature that does not verify");
         string root;
         using (var folder = SourceHandle.Open(from, directory: true))
         {
