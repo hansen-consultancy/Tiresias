@@ -197,6 +197,14 @@ public class AuditAnchorTests
     }
 
     [Test]
+    public void An_anchor_over_the_empty_log_covers_line_zero()
+    {
+        audit.Append(new(AuditKind.Anchor, Evidence: Convert.ToBase64String(tsa.Issue(AuditAnchors.Imprint(AuditLog.Genesis)))));
+        var check = AuditAnchors.Verify(path, tsa.TrustedRoots).Single();
+        Assert.That((check.Error, check.AnchoredLine), Is.EqualTo(((string?)null, (int?)0)));
+    }
+
+    [Test]
     public async Task An_anchor_after_a_broken_hash_chain_or_with_backward_time_is_rejected()
     {
         audit.Append(new(AuditKind.LeaseBegin));

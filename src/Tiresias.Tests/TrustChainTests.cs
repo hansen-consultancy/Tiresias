@@ -23,6 +23,9 @@ public class TrustChainTests
     string genesisHash = "";
     Signer laptop = null!;
     Signer paper = null!;
+    DateTimeOffset now = T0;
+
+    static readonly DateTimeOffset Strict = TrustChainVerifier.StrictRevokeFrom;
 
     [SetUp]
     public void SetUp()
@@ -48,7 +51,7 @@ public class TrustChainTests
         return new(id, key, hello ? TestHello.For(id) : null);
     }
 
-    void Add(LinkBody body, params Signer[] signers) => chain.Add(TrustChain.Append(chain, body, T0, signers));
+    void Add(LinkBody body, params Signer[] signers) => chain.Add(TrustChain.Append(chain, body, now, signers));
 
     TrustVerification Verify(ChainHead? head = null) => TrustChainVerifier.Verify(chain, genesisHash, head);
 
@@ -440,6 +443,7 @@ public class TrustChainTests
     [Test]
     public void Revoking_a_paper_key_requires_hello_presence()
     {
+        now = Strict;
         Add(new RevokeDevice("alice-paper"), WithoutHello(laptop));
         AssertFails(TrustFailureKind.PresenceRequired, 1);
     }
@@ -447,6 +451,7 @@ public class TrustChainTests
     [Test]
     public void Revoking_another_admins_key_requires_admin_threshold_and_presence_and_cannot_break_quorum()
     {
+        now = Strict;
         var anna = Enrol("anna", admin: true, laptop);
         var bob = Enrol("bob", admin: true, laptop);
         Add(new SetPolicy(new(AdminThreshold: 2)), laptop);
@@ -468,6 +473,28 @@ public class TrustChainTests
         // Revoking bob's only key would leave only 1 admin with active keys, below AdminThreshold 2.
         Add(new RevokeDevice("bob-phone"), laptop, bob);
         AssertFails(TrustFailureKind.InvalidLink, 5);
+    }
+
+    [Test]
+    public void A_revoke_signed_before_the_stricter_rules_still_verifies()
+    {
+        var anna = Enrol("anna", admin: true, laptop);
+        Add(new SetPolicy(new(AdminThreshold: 2)), laptop, anna);
+        Add(new RevokeDevice("alice-paper"), WithoutHello(laptop));
+        Add(new RevokeDevice("anna-phone"), laptop);
+
+        Assert.That(Valid().Devices.Keys, Does.Not.Contain("anna-phone"));
+    }
+
+    [Test]
+    public void A_link_cannot_backdate_itself_past_the_stricter_rules()
+    {
+        now = Strict;
+        Add(new SetPolicy(new()), laptop);
+        now = T0;
+        Add(new RevokeDevice("alice-paper"), WithoutHello(laptop));
+
+        AssertFails(TrustFailureKind.InvalidLink, 2);
     }
 
     [Test]

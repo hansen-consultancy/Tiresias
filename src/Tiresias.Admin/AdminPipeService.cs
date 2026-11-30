@@ -33,6 +33,11 @@ sealed class AdminPipeService(ILogger<AdminPipeService> logger) : BackgroundServ
     readonly SemaphoreSlim slots = new(MaxConnections);
     readonly SemaphoreSlim waitSlots = new(MaxWaitConnections);
 
+    /// <summary>One user's share of <see cref="MaxWaitConnections"/>, so another user's processes can't take every slot.</summary>
+    const int MaxWaitsPerUser = 2;
+
+    readonly Dictionary<string, int> waitsByUser = new(StringComparer.OrdinalIgnoreCase);
+
     static readonly string Version =
         (typeof(AdminPipeService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0")
         .Split('+', 2)[0];
@@ -186,7 +191,7 @@ sealed class AdminPipeService(ILogger<AdminPipeService> logger) : BackgroundServ
                 return await decoys!.CommitReleaseAsync(user, args["receipt"]!.GetValue<string>())
                     ? AdminReply.Ok(new { }) : AdminReply.Refused("the registered decoys changed during handback");
             case AdminOps.EventsWait:
-                if (!waitSlots.Wait(0, stop))
+                if (!TakeWait(user))
                     return AdminReply.Refused("too many concurrent event waits");
                 try
                 {
@@ -195,7 +200,7 @@ sealed class AdminPipeService(ILogger<AdminPipeService> logger) : BackgroundServ
                 }
                 finally
                 {
-                    waitSlots.Release();
+                    ReleaseWait(user);
                 }
             case AdminOps.EventsHistory:
                 return AdminReply.Ok(decoys!.History(user, args["after"]!.GetValue<long>()));
@@ -222,6 +227,27 @@ sealed class AdminPipeService(ILogger<AdminPipeService> logger) : BackgroundServ
             default:
                 // The policy refuses every op not built yet; reaching here is a bug, not a request to act on.
                 return new AdminReply(AdminStatus.Error, Message: "not built");
+        }
+    }
+
+    bool TakeWait(string user)
+    {
+        lock (waitsByUser)
+        {
+            if (waitsByUser.GetValueOrDefault(user) >= MaxWaitsPerUser || !waitSlots.Wait(0))
+                return false;
+            waitsByUser[user] = waitsByUser.GetValueOrDefault(user) + 1;
+            return true;
+        }
+    }
+
+    void ReleaseWait(string user)
+    {
+        lock (waitsByUser)
+        {
+            if (--waitsByUser[user] == 0)
+                waitsByUser.Remove(user);
+            waitSlots.Release();
         }
     }
 

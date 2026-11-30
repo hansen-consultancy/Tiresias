@@ -108,8 +108,9 @@ public static class AdminTierSetup
     /// Copies the source tree without following anything: the user can write to it, and this runs
     /// elevated. Any link in it fails the install (<see cref="AdminCopySource"/>); each file is
     /// checked on its open handle and copied from that handle, so it can't be swapped in between.
-    /// When the running installer carries a machine-trusted Authenticode signature, copied service
-    /// binaries must carry the exact same signer thumbprint on their open handle.
+    /// When the running installer carries a machine-trusted Authenticode signature, every copied
+    /// executable must carry a machine-trusted one on its open handle, and Tiresias's own the exact
+    /// same signer thumbprint.
     /// </summary>
     internal static void CopyFiles(string from, string to, string? onlyBinary = null, string? requiredSignedBinary = null)
     {
@@ -145,8 +146,13 @@ public static class AdminTierSetup
             var isRequiredBinary = requiredSignedBinary is not null && entry.Name.Equals(requiredSignedBinary, StringComparison.OrdinalIgnoreCase);
             if (expectedSigner is not null && (isRequiredBinary || entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
             {
+                // Tiresias's own executables carry this installer's signer. The runtime's and others'
+                // (createdump.exe) carry their publisher's; they need only a machine-trusted one.
                 var identity = RecoveryHelperImage.TryVerifiedIdentity(entry.FullName, file.Handle.DangerousGetHandle());
-                if (identity is null || !string.Equals(identity.Value.Thumbprint, expectedSigner, StringComparison.OrdinalIgnoreCase))
+                if (identity is null)
+                    Refuse(entry.FullName, "does not carry a machine-trusted signature");
+                else if ((isRequiredBinary || IsOwnExecutable(entry.Name))
+                    && !string.Equals(identity.Value.Thumbprint, expectedSigner, StringComparison.OrdinalIgnoreCase))
                     Refuse(entry.FullName, "does not carry a matching machine-trusted signature");
             }
             if (isRequiredBinary)
@@ -158,6 +164,10 @@ public static class AdminTierSetup
         if (!matchedRequired)
             Refuse(Path.Combine(from, requiredSignedBinary!), "is missing");
     }
+
+    /// <summary>tir.exe, tir-shim.exe, Tiresias.exe, tiresias-admin.exe, nuget-plugin-tiresias.exe, and any later one named alike.</summary>
+    internal static bool IsOwnExecutable(string name) =>
+        name.StartsWith("tir", StringComparison.OrdinalIgnoreCase) || name.Contains("tiresias", StringComparison.OrdinalIgnoreCase);
 
     static void Refuse(string path, string? reason)
     {

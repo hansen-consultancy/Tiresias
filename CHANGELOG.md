@@ -51,8 +51,12 @@ its section below.
   - Trust-chain verification rejects `AddDevice` links introducing paper keys, rejects null required
     device references, and requires Windows Hello presence and `AdminThreshold` quorum when revoking
     paper keys or another administrator's keys (never dropping active admins below threshold).
+    These revoke rules apply to links dated from 2026-12-01, and links from then on must keep time
+    order, so chains signed before still verify.
   - Policy binding (`tiresias/v2/policy-binding`) now commits to the service's ordered grant names
-    so sibling grant reordering cannot bypass positional ceilings without Hello approval.
+    so sibling grant reordering cannot bypass positional ceilings without Hello approval. Secrets
+    bound under v1 keep opening under the policy they were approved for and are rebound to v2 by
+    the next approved change to their service.
   - HTTP/RavenDB `PathGuard` rejects `#` fragments and query control characters; `SqlReadClassifier`
     tightens numeric-literal lexing and checks quoted `xp_`/`sp_` identifiers; RFC 3161 audit anchor
     verification validates the TSA certificate chain and log hash continuity; lease revocation
@@ -60,16 +64,18 @@ its section below.
   - The admin tier runs all elevated operations through a dedicated NativeAOT helper
     (`tiresias-admin-helper.exe`) with `LOAD_LIBRARY_SEARCH_SYSTEM32`, locked directory/image
     handles and same-signer verification (matching `tiresias-recovery.exe`); verifies
-    `BUILTIN\Administrators` membership on elevated ops, verifies the final path and owner on
-    `AuditRules.Remove`, caps `events.wait` separately from admin ops, verifies matching
-    Authenticode signatures on copied service binaries and user-writable Tiresias paths, and checks
+    `BUILTIN\Administrators` membership on elevated ops, checks the owner when an audit rule is
+    reached through a folder link, caps `events.wait` separately from admin ops and per user,
+    requires a machine-trusted signature on every copied executable and Tiresias's own signer on
+    its own, matches user-writable Tiresias paths to the publisher (and trusts nothing when a signed
+    build's own signature fails to verify), and checks
     TCP state and loopback addresses in `TcpConnectionOwner`.
   - Named-pipe caller identification now uses kernel-backed `QueryFullProcessImageNameW`; control
     pipe requests verify helper binaries and check program blocks on `environment` and `consent`;
     devcontainer `env` and `git` consent scopes stay separate; plaintext edits beside sealed
     `secrets.json` always require fresh consent; `tir-remote`, the forwarder and `BrokerClient`
     ignore ambient `HTTP_PROXY`/`ALL_PROXY` and redirects; auto-updates verify Authenticode
-    signatures of staged executables; system/elevated launches use qualified paths, single-quoted
+    signatures of Tiresias's own staged executables; system/elevated launches use qualified paths, single-quoted
     PowerShell literals, sanitized consent text and a brief click-settle delay.
 
 ### Changed

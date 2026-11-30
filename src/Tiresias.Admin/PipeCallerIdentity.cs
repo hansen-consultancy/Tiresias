@@ -122,6 +122,20 @@ static partial class PipeCallerIdentity
 
     static readonly Lazy<string?> ServiceSignerSubject = new(() => MachineTrustedSubject(Environment.ProcessPath));
 
+    static readonly Lazy<bool> ServiceCarriesSignature = new(() =>
+    {
+        try
+        {
+            using var stream = File.OpenRead(Environment.ProcessPath!);
+            using var image = new System.Reflection.PortableExecutable.PEReader(stream);
+            return image.PEHeaders.PEHeader is { CertificateTableDirectory.Size: > 0 };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+            return false;
+        }
+    });
+
     /// <summary>
     /// Whether <paramref name="image"/> is safe to exempt as Tiresias's own binary. Binaries under
     /// <c>%ProgramFiles%\Tiresias</c> are admin-protected; binaries in user-writable folders must
@@ -133,7 +147,7 @@ static partial class PipeCallerIdentity
         if (image.StartsWith(programFiles, StringComparison.OrdinalIgnoreCase))
             return true;
         if (ServiceSignerSubject.Value is not { } expected)
-            return true;
+            return !ServiceCarriesSignature.Value; // an unsigned local build; a signed one that fails to verify trusts nothing
         return string.Equals(MachineTrustedSubject(image), expected, StringComparison.Ordinal);
     }
 

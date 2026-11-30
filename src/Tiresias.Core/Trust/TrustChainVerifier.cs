@@ -77,6 +77,13 @@ public static class TrustChainVerifier
     static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
 
     /// <summary>
+    /// When revoking an admin's or a paper device started needing presence, a quorum of admins and
+    /// a quorum left standing. Chains replay from genesis, so links signed before then are held to
+    /// the rules they were signed under, or every existing chain with such a revoke would fail.
+    /// </summary>
+    internal static readonly DateTimeOffset StrictRevokeFrom = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
     /// Whether the chain in <paramref name="chainJson"/> names <paramref name="deviceId"/>'s Windows
     /// Hello key; <c>null</c> when the bytes aren't a chain from that genesis or the device isn't in it.
     /// </summary>
@@ -126,6 +133,8 @@ public static class TrustChainVerifier
         readonly HashSet<string> retired = [];
         readonly Dictionary<string, byte[]> brokers = [];
         readonly List<BreakGlassUse> breakGlass = [];
+        DateTimeOffset latest = DateTimeOffset.MinValue;
+        bool strictRevoke;
 
         public TrustState Snapshot(ChainHead head) =>
             new(tenant, head, users.ToDictionary(), devices.ToDictionary(), brokers.ToDictionary(), policy, breakGlass.ToArray());
@@ -137,6 +146,14 @@ public static class TrustChainVerifier
 
             if ((seq == 0) != (link.Body is Genesis))
                 return Failed(TrustFailureKind.InvalidLink, "genesis must be the first link, and only the first");
+
+            // Links from StrictRevokeFrom on keep time order, so a later link can't backdate itself
+            // past the stricter revoke rules; earlier links were accepted without them and still are.
+            if (latest >= StrictRevokeFrom && link.Time < latest)
+                return Failed(TrustFailureKind.InvalidLink, "link time moves backward");
+            if (link.Time > latest)
+                latest = link.Time;
+            strictRevoke = link.Time >= StrictRevokeFrom;
 
             // Keys this link introduces.
             var introduced = new Dictionary<string, TrustedDevice>();
@@ -212,7 +229,7 @@ public static class TrustChainVerifier
                 return refusal with { Seq = seq };
 
             var needsPresence = link.Body is AddDevice or AddUser or AddBroker or SetPolicy or BindHello
-                || (link.Body is RevokeDevice rev && devices.TryGetValue(rev.DeviceId, out var revokedTarget)
+                || (strictRevoke && link.Body is RevokeDevice rev && devices.TryGetValue(rev.DeviceId, out var revokedTarget)
                     && (revokedTarget.Paper || (users.TryGetValue(revokedTarget.User, out var revokedUser) && revokedUser.Admin
                         && authorizers.Values.Any(a => a.User != revokedTarget.User))));
             if (needsPresence && authorizers.Values.FirstOrDefault(a => !a.Paper && !present.Contains(a.Id)) is { } unseen)
@@ -239,7 +256,7 @@ public static class TrustChainVerifier
                     var revokedOwner = devices[r.DeviceId].User;
                     devices.Remove(r.DeviceId);
                     retired.Add(r.DeviceId);
-                    if (users.TryGetValue(revokedOwner, out var ownerAccount) && ownerAccount.Admin)
+                    if (strictRevoke && users.TryGetValue(revokedOwner, out var ownerAccount) && ownerAccount.Admin)
                     {
                         var reachableAdmins = users.Values.Count(u => u.Admin && devices.Values.Any(d => d.User == u.Name));
                         if (reachableAdmins < policy.AdminThreshold)
@@ -300,7 +317,7 @@ public static class TrustChainVerifier
                         return Failed(TrustFailureKind.InvalidLink, $"'{r.DeviceId}' is not an active device");
                     if (authorizers.Count == 0 || authorizers.Any(a => a.User != target.User && !IsAdmin(a)))
                         return Failed(TrustFailureKind.UnauthorizedSigner, "revoke-device must be signed by the device's user or an admin");
-                    if (authorizers.Any(a => a.User != target.User)
+                    if (strictRevoke && authorizers.Any(a => a.User != target.User)
                         && (target.Paper || (users.TryGetValue(target.User, out var targetUser) && targetUser.Admin)))
                     {
                         var distinctAdmins = authorizers.Where(IsAdmin).Select(a => a.User).Distinct().Count();

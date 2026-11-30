@@ -48,13 +48,15 @@ static unsafe partial class AuditRules
             FileFlagOpenReparsePoint | FileFlagBackupSemantics, IntPtr.Zero);
         if (file.IsInvalid)
             return new Win32Exception().Message;
-        if (FinalPath(file) is not { } final || !AdminHandBack.IsWhereAsked(path, final))
-            return "is reached through a link";
+        // A folder link on the way (redirected Documents, a moved profile) is routine, so it doesn't
+        // refuse on its own: the file at the end must still be the user's. Only taking a rule off a
+        // file reached straight, where it was put, skips the owner: whoever owns it now, the rule is ours.
+        var straight = FinalPath(file) is { } final && AdminHandBack.IsWhereAsked(path, final);
         if (!GetFileInformationByHandle(file, out var info))
             return new Win32Exception().Message;
         var descriptor = Descriptor(file);
         var owner = descriptor.Owner?.Value;
-        var refusal = AdminAudit.RuleRefusal((FileAttributes)info.Attributes, info.Links, owner, userSid);
+        var refusal = AdminAudit.RuleRefusal((FileAttributes)info.Attributes, info.Links, owner, !add && straight ? owner ?? "" : userSid);
         if (refusal is not null)
             return refusal;
         var sacl = descriptor.SystemAcl ?? new RawAcl(GenericAcl.AclRevision, 1);

@@ -169,13 +169,38 @@ public sealed unsafe partial class RecoveryHelperImage : IDisposable
     public static (string Thumbprint, string Subject)? CurrentProcessSigner => CurrentIdentity.Value;
 
     /// <summary>
+    /// Whether this process is a local build with no Authenticode signature at all. A signed build
+    /// whose signature does not verify is not one: it trusts nothing rather than everything.
+    /// </summary>
+    public static bool UnsignedBuild => CurrentProcessSigner is null && !CarriesSignature.Value;
+
+    static readonly Lazy<bool> CarriesSignature = new(() => HasSignatureTable(Environment.ProcessPath));
+
+    internal static bool HasSignatureTable(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return false;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var image = new PEReader(stream);
+            return image.PEHeaders.PEHeader is { CertificateTableDirectory.Size: > 0 };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Whether <paramref name="path"/> is signed by the same machine-trusted publisher as this process.
-    /// Returns <c>true</c> in unsigned local development builds where this process itself has no signature.
+    /// Returns <c>true</c> only in unsigned local development builds (<see cref="UnsignedBuild"/>).
+    /// The publisher is matched by subject, not thumbprint, so a renewed certificate still matches.
     /// </summary>
     public static bool IsTrustedOwnBinary(string? path)
     {
         if (CurrentProcessSigner is not { } self)
-            return true;
+            return UnsignedBuild;
         return TryVerifiedIdentity(path) is { } other
             && string.Equals(other.Subject, self.Subject, StringComparison.Ordinal);
     }

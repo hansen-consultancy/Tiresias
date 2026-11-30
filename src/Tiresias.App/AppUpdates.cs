@@ -184,13 +184,13 @@ sealed class AppUpdates(App app, TrayController tray) : IDisposable
     ];
 
     /// <summary>
-    /// Verifies that every shipped executable inside the staged Velopack <c>.nupkg</c> carries a
-    /// machine-trusted Authenticode signature from the same publisher as the running signed app.
+    /// Verifies that each of Tiresias's executables inside the staged Velopack <c>.nupkg</c> is present
+    /// and carries a machine-trusted Authenticode signature from the same publisher as the running signed app.
     /// </summary>
     static bool VerifyStagedPackage(VelopackAsset release)
     {
         if (RecoveryHelperImage.CurrentProcessSigner is not { } current)
-            return true;
+            return RecoveryHelperImage.UnsignedBuild;
         var packagePath = Path.Combine(InstallRoot, "packages", release.FileName);
         if (!File.Exists(packagePath))
             return false;
@@ -201,7 +201,9 @@ sealed class AppUpdates(App app, TrayController tray) : IDisposable
             var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in archive.Entries)
             {
-                if (!entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                // Only Tiresias's own executables: the package also ships the runtime's and Velopack's,
+                // signed by their own publishers, and none of those is run as Tiresias.
+                if (!RequiredSignedBinaries.Contains(entry.Name, StringComparer.OrdinalIgnoreCase))
                     continue;
                 var tempFile = Path.Combine(staging, $"{Guid.NewGuid():N}-{entry.Name}");
                 entry.ExtractToFile(tempFile, overwrite: true);

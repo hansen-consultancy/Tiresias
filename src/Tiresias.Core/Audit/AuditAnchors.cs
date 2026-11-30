@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Tiresias.Audit;
 
 /// <param name="Line">The 1-based line of the <see cref="AuditKind.Anchor"/> record.</param>
-/// <param name="AnchoredLine">The last line the token covers: it and every line before it existed no later than <paramref name="Time"/>.</param>
+/// <param name="AnchoredLine">The last line the token covers: it and every line before it existed no later than <paramref name="Time"/>. 0 is the empty log.</param>
 /// <param name="Signer">The verified TSA certificate's subject.</param>
 /// <param name="Thumbprint">The verified TSA certificate's SHA-256 thumbprint.</param>
 public sealed record AnchorCheck(int Line, int? AnchoredLine, DateTimeOffset? Time, string? Signer, string? Error, string? Thumbprint = null)
@@ -67,11 +67,11 @@ public static class AuditAnchors
     /// <summary>Checks every anchor in the log at <paramref name="path"/> against the hash-linked lines before it.</summary>
     public static IReadOnlyList<AnchorCheck> Verify(string path, X509Certificate2Collection? trustedRoots = null)
     {
-        var heads = new Dictionary<string, int>(StringComparer.Ordinal);
+        var heads = new Dictionary<string, int>(StringComparer.Ordinal) { [AuditLog.Genesis] = 0 };
         var checks = new List<AnchorCheck>();
         var prev = AuditLog.Genesis;
         var chainBroken = false;
-        var lastAnchored = 0;
+        var lastAnchored = -1;
         DateTimeOffset? lastTime = null;
         var number = 0;
         foreach (var line in File.ReadLines(path))
