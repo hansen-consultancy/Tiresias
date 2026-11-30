@@ -70,6 +70,16 @@ public class EnvironmentPlaceholderTests
         Assert.That(SealedVariables.Pick(Sealed.Global, null).Picked, Has.Count.EqualTo(2));
     }
 
+    [TestCase(new[] { "DB_PASSWORD", "NOPE" }, false, TestName = "A name that isn't sealed beside one that is is skipped")]
+    [TestCase(new[] { "NOPE" }, true, TestName = "A request where no name is sealed is refused")]
+    [TestCase(new[] { "DB_PASSWORD" }, false, TestName = "A request where every name is sealed goes ahead")]
+    [TestCase(null, false, TestName = "A request naming nothing goes ahead")]
+    public void Tir_run_only_refuses_only_when_no_name_is_sealed(string[]? names, bool refused)
+    {
+        var (picked, missing) = SealedVariables.Pick(Sealed.Global, names);
+        Assert.That(SealedVariables.Refuses(picked, missing), Is.EqualTo(refused));
+    }
+
     [Test]
     public void Consent_lists_a_placeholder_as_one()
     {

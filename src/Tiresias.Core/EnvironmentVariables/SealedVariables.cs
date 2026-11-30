@@ -78,6 +78,14 @@ public static partial class SealedVariables
             [.. names.Where(n => !variables.Any(v => string.Equals(v.Name, n, StringComparison.OrdinalIgnoreCase))).Distinct(StringComparer.OrdinalIgnoreCase)]);
     }
 
+    /// <summary>
+    /// Whether a request by name is refused: only when it asked for names and none of them is sealed,
+    /// which is usually a typo or the wrong folder. Otherwise the missing names are skipped: Tiresias
+    /// holds nothing for them, so the program keeps its own value.
+    /// </summary>
+    public static bool Refuses(IReadOnlyList<SealedVariable> picked, IReadOnlyList<string> missing) =>
+        missing.Count > 0 && picked.Count == 0;
+
     public static IReadOnlyList<SealedVariable> With(IEnumerable<SealedVariable> variables, IEnumerable<SealedVariable> added) =>
         Distinct(variables.Concat(added));
 

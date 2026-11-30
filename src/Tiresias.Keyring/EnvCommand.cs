@@ -569,8 +569,10 @@ static class EnvCommand
         var snapshot = EnvironmentStore.ReadForDelivery(hello);
         var endpoint = PlaceholderMinter.Endpoint;
         var (variables, missing, terms) = snapshot.SelectForCommand(directory, only, endpoint);
-        if (missing.Count > 0)
+        if (SealedVariables.Refuses(variables, missing))
             throw new UsageException($"Not sealed for this folder: {string.Join(", ", missing)}. See tir env list.");
+        if (missing.Count > 0)
+            Console.Error.WriteLine($"Not sealed for this folder, left as they are: {string.Join(", ", missing)}.");
         using var activity = new AuditLog(AgentHost.ActivityPath, TimeProvider.System);
         var delivery = await StandaloneEnvironmentConsent.RequestAsync(commandLine, terms,
             static (arguments, items) => Tiresias.App.StandaloneConsentDialog.AskEnvironmentAsync(arguments, items),

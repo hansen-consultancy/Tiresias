@@ -425,6 +425,9 @@
   <data name="Environment_NotSealed" xml:space="preserve">
     <value>Not sealed for this folder: {0}. See tir env list.</value>
   </data>
+  <data name="Environment_Skipped" xml:space="preserve">
+    <value>Not sealed for this folder, left as they are: {0}.</value>
+  </data>
   <data name="FirstRun_RecoveryCreate_Title" xml:space="preserve">
     <value>Create your paper recovery key</value>
   </data>
