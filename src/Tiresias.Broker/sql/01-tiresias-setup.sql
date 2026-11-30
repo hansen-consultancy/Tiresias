@@ -27,6 +27,21 @@
 
     Each cleanup target must match the issued SID and the database user and role for this lease.
 
+    How the signature works: nothing in this script or the broker "validates" the certificate; SQL
+    Server does, on every call. Running a signed procedure adds the rights of the certificate's
+    principals (the login and user tiresias_signer) to the caller's for that call only. The engine
+    checks the signature against the procedure's current body, and any CREATE OR ALTER drops it, so
+    an edited procedure runs with the caller's own rights. Neither tiresias_signer can log in: a
+    login or user made from a certificate cannot connect. EXPIRY_DATE does not apply to module
+    signing. Inspect with: SELECT OBJECT_NAME(major_id), thumbprint FROM sys.crypt_properties;
+
+    Collations: COLLATE Latin1_General_BIN2 marks a comparison that must be exact. Under the usual
+    case-insensitive collations READ equals read, and a range such as [a-f] follows dictionary
+    order, so it can admit upper-case or other letters. BIN2 compares code points: lease ids are
+    exactly lower-case hex, grants exactly read or write, and cleanup matches only the exact
+    reserved login name. COLLATE DATABASE_DEFAULT is unrelated: it only avoids a collation conflict
+    when comparing server catalog names (master's collation) with this database's.
+
     Hardening after setup (optional): ALTER CERTIFICATE tiresias_signing REMOVE PRIVATE KEY in
     $(Database). Nobody can sign another procedure with it after that, but re-running this script
     then needs a fresh certificate (drop the signatures, both certificate copies and
@@ -104,7 +119,8 @@ CLOSE app_schemas;
 DEALLOCATE app_schemas;
 GO
 -- Catalog evidence independent of any lease row: a SQL login and its same-name mapped user
--- in this database, in the role that matches its exact reserved login name.
+-- in this database, in the role that matches its exact reserved login name. The BIN2 comparisons
+-- keep a case variant (TIR_..._READ) or a non-hex lease id from ever counting as a lease login.
 CREATE OR ALTER VIEW tir.LeasePrincipal AS
     SELECT sp.name COLLATE DATABASE_DEFAULT AS LoginName, sp.sid AS LoginSid,
            id.LeaseId COLLATE DATABASE_DEFAULT AS LeaseId, SUBSTRING(r.name, 5, 16) AS GrantName
@@ -128,6 +144,8 @@ BEGIN
             SELECT LoginName, LoginSid, LeaseId, GrantName, SYSUTCDATETIME(), SYSUTCDATETIME() FROM tir.LeasePrincipal;');
 END;
 GO
+-- The signing certificate. Its private key (password protected) signs the procedures below; its
+-- public key, copied to master in step 3, is what the server rights are attached to.
 IF CERT_ID(N'tiresias_signing') IS NULL
     CREATE CERTIFICATE tiresias_signing
         ENCRYPTION BY PASSWORD = N'$(SigningCertPassword)'
@@ -213,6 +231,7 @@ BEGIN
        OR @LeaseId COLLATE Latin1_General_BIN2 LIKE '%[^0-9a-f]%'
         THROW 50001, N'LeaseId must be 8 to 32 lower-case hex digits.', 1;
 
+    -- BIN2: exactly read or write. Otherwise READ would pass and name the login tir_..._READ.
     DECLARE @Role sysname = CASE @Grant COLLATE Latin1_General_BIN2
         WHEN 'read' THEN N'tir_read'
         WHEN 'write' THEN N'tir_write'
@@ -269,7 +288,8 @@ BEGIN
 END;
 GO
 
--- CREATE OR ALTER drops a module's signature, so sign on every run.
+-- CREATE OR ALTER drops a module's signature, so sign on every run. A procedure whose body has
+-- changed since signing has no signature left, and so none of the signer's rights.
 IF NOT EXISTS (SELECT 1 FROM sys.crypt_properties WHERE major_id = OBJECT_ID(N'tir.DropLogins'))
     ADD SIGNATURE TO tir.DropLogins BY CERTIFICATE tiresias_signing WITH PASSWORD = N'$(SigningCertPassword)';
 IF NOT EXISTS (SELECT 1 FROM sys.crypt_properties WHERE major_id = OBJECT_ID(N'tir.BeginLease'))
