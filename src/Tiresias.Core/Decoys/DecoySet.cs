@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Tiresias.Decoys;
 
@@ -35,6 +36,12 @@ public enum DecoyUse
     /// <summary>A decoy file was opened (layer 2): a fact that may be harmless, never a use, and never a block by itself.</summary>
     Read,
 }
+
+/// <summary>
+/// A use of a decoy: what was presented, on which endpoint, and the local process that connected.
+/// <paramref name="ProcessId"/> is <c>null</c> when the connection's owner couldn't be found.
+/// </summary>
+public sealed record DecoyHit(DecoyUse Use, string Endpoint, int? ProcessId, string? Program, DateTimeOffset At);
 
 /// <summary>
 /// The decoys of this install: their values, the two loopback ports they point to, and where each
@@ -109,9 +116,7 @@ public sealed record DecoySet(int HttpPort, int SqlPort, DecoyValues Values, IRe
 
     public DecoySet With(PlacedDecoy placed) => this with { Placed = [.. Placed, placed] };
 
-    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-
-    public string ToJson() => JsonSerializer.Serialize(new File(Version, HttpPort, SqlPort, Values, [.. Placed]), Json);
+    public string ToJson() => JsonSerializer.Serialize(new File(Version, HttpPort, SqlPort, Values, [.. Placed]), DecoySetJson.Default.File);
 
     /// <returns><c>null</c> for no file, a damaged one, or one from a newer Tiresias.</returns>
     public static DecoySet? Parse(string? json)
@@ -120,7 +125,7 @@ public sealed record DecoySet(int HttpPort, int SqlPort, DecoyValues Values, IRe
             return null;
         try
         {
-            var file = JsonSerializer.Deserialize<File>(json, Json);
+            var file = JsonSerializer.Deserialize(json, DecoySetJson.Default.File);
             if (file is not { V: Version, Values: { } values } || file.HttpPort is < 1 or > IPEndPoint.MaxPort || file.SqlPort is < 1 or > IPEndPoint.MaxPort)
                 return null;
             return new(file.HttpPort, file.SqlPort, values, [.. (file.Placed ?? []).Where(p => !string.IsNullOrEmpty(p.Where) && Enum.IsDefined(p.Kind))]);
@@ -131,5 +136,9 @@ public sealed record DecoySet(int HttpPort, int SqlPort, DecoyValues Values, IRe
         }
     }
 
-    sealed record File(int V, int HttpPort, int SqlPort, DecoyValues? Values, PlacedDecoy[]? Placed);
+    internal sealed record File(int V, int HttpPort, int SqlPort, DecoyValues? Values, PlacedDecoy[]? Placed);
 }
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true)]
+[JsonSerializable(typeof(DecoySet.File))]
+internal sealed partial class DecoySetJson : JsonSerializerContext;

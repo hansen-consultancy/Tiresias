@@ -188,6 +188,7 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
 {
     readonly SemaphoreSlim gate = new(1, 1);
     readonly Dictionary<(string LeaseId, string Instance, string Grant), (string Provisioner, string Temporary, DateTimeOffset ExpiresAt)> logins = [];
+    readonly HashSet<string> endedLeases = [];
 
     public async Task<SqlResult> QueryAsync(SqlLeaseTarget target, SqlQuery query, CancellationToken ct)
     {
@@ -255,6 +256,9 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
         await gate.WaitAsync();
         try
         {
+            if (endedLeases.Count > 1024)
+                endedLeases.Clear();
+            endedLeases.Add(leaseId);
             var ended = logins.Where(l => l.Key.LeaseId == leaseId).ToArray();
             foreach (var (key, _) in ended)
                 logins.Remove(key);
@@ -329,6 +333,8 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
         await gate.WaitAsync(ct);
         try
         {
+            if (endedLeases.Contains(target.LeaseId))
+                throw new OperationCanceledException("The lease has ended.");
             var key = (target.LeaseId, target.Instance, target.Grant);
             if (logins.TryGetValue(key, out var known))
                 return (known.Temporary, known.ExpiresAt);

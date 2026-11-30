@@ -36,6 +36,10 @@ public class AdminFreezeTests
         Assert.That(Refusal(P(pid, 1, 0, image, owner, critical)), Is.EqualTo(refusal));
 
     [Test]
+    public void Untrusted_binary_named_Tiresias_in_user_folder_is_not_exempt_from_freeze() =>
+        Assert.That(AdminFreeze.Refusal(P(10, 1, 0, @"C:\Users\alice\AppData\Local\TiresiasApp\current\Tiresias.exe"), Alice, 900, Folders, _ => false), Is.Null);
+
+    [Test]
     public void A_freeze_takes_the_process_and_what_it_started_since()
     {
         var running = new[]

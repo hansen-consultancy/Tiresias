@@ -79,6 +79,8 @@ jobs:
             dotnet publish src/Tiresias.Keyring -c Release -r $rid --self-contained -p:Version="$v" -o publish/$rid
             dotnet publish src/Tiresias.RecoveryHelper -c Release -r $rid -p:Version="$v" -o recovery/$rid
             cp recovery/$rid/tiresias-recovery.exe publish/$rid/
+            dotnet publish src/Tiresias.AdminHelper -c Release -r $rid -p:Version="$v" -o admin-helper/$rid
+            cp admin-helper/$rid/tiresias-admin-helper.exe publish/$rid/
             # The tir.exe the app puts on PATH, outside the install folder (#177).
             dotnet publish src/Tiresias.TirShim -c Release -r $rid -p:Version="$v" -o shim/$rid
             cp shim/$rid/tir-shim.exe publish/$rid/
@@ -147,17 +149,17 @@ jobs:
             $into = "$env:RUNNER_TEMP/full/$($full.BaseName)"
             Copy-Item $full.FullName "$into.zip"   # Expand-Archive only takes a .zip name
             Expand-Archive "$into.zip" -DestinationPath $into -Force
-            $clients = @(Get-ChildItem $into -Include Tiresias.exe, tir.exe, tiresias-recovery.exe -File -Recurse)
-            foreach ($name in 'Tiresias.exe', 'tir.exe', 'tiresias-recovery.exe') {
+            $clients = @(Get-ChildItem $into -Include Tiresias.exe, tir.exe, tiresias-recovery.exe, tiresias-admin-helper.exe, tir-shim.exe, nuget-plugin-tiresias.exe, tiresias-admin.exe -File -Recurse)
+            foreach ($name in 'Tiresias.exe', 'tir.exe', 'tiresias-recovery.exe', 'tiresias-admin-helper.exe', 'tir-shim.exe', 'nuget-plugin-tiresias.exe', 'tiresias-admin.exe') {
               if (@($clients | Where-Object Name -eq $name).Count -ne 1) { throw "Expected one $name in $($full.Name)" }
             }
             $signers = @($clients | ForEach-Object { (Get-AuthenticodeSignature $_.FullName).SignerCertificate.Thumbprint } | Sort-Object -Unique)
-            if ($signers.Count -ne 1) { throw "The recovery helper and its clients must have the same signer in $($full.Name)" }
+            if ($signers.Count -ne 1) { throw "All shipped executables must have the same signer in $($full.Name)" }
             $env:TIRESIAS_SIGNED_RECOVERY_CLIENT = ($clients | Where-Object Name -eq 'tir.exe').DirectoryName
             $results = Join-Path $env:RUNNER_TEMP "verify-$($full.BaseName)"
-            dotnet test src/Tiresias.App.Tests/Tiresias.App.Tests.csproj -c Release --filter 'FullyQualifiedName=Tiresias.App.Tests.RecoveryHelperImageTests.Signed_release_clients_verify_the_packaged_helper' --results-directory $results --logger 'trx;LogFileName=helper.trx'
-            if ($LASTEXITCODE -ne 0 -or ([xml](Get-Content -Raw (Join-Path $results 'helper.trx'))).TestRun.ResultSummary.Counters.passed -ne '1') {
-              throw "Recovery enrollment verification failed for $($full.Name)"
+            dotnet test src/Tiresias.App.Tests/Tiresias.App.Tests.csproj -c Release --filter 'FullyQualifiedName=Tiresias.App.Tests.RecoveryHelperImageTests.Signed_release_clients_verify_the_packaged_helper|FullyQualifiedName=Tiresias.App.Tests.RecoveryHelperImageTests.Signed_release_clients_verify_the_packaged_admin_helper' --results-directory $results --logger 'trx;LogFileName=helper.trx'
+            if ($LASTEXITCODE -ne 0 -or ([xml](Get-Content -Raw (Join-Path $results 'helper.trx'))).TestRun.ResultSummary.Counters.passed -ne '2') {
+              throw "Helper verification failed for $($full.Name)"
             }
             $files += $clients
           }

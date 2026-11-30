@@ -24,8 +24,15 @@ public static class PolicyBinding
     /// policy approved for it is the one in force. An unbound secret never is, until it is migrated
     /// (<see cref="PolicyChangePlanner.Migrate"/>).
     /// </summary>
+    /// <remarks>
+    /// A secret bound before grant names joined the canonical form (v1) still opens under the policy
+    /// it was approved for, so upgrading does not lock every bound secret; the next approval of a
+    /// change to its service rebinds it to the current form (<see cref="PolicyChangePlanner"/>).
+    /// </remarks>
     public static bool Allows(VaultDocument vault, SealedSecret secret) =>
-        secret.PolicyHash is { } approved && approved.AsSpan().SequenceEqual(Hash(vault, secret.Slug));
+        secret.PolicyHash is { } approved
+        && (approved.AsSpan().SequenceEqual(Hash(vault, secret.Slug))
+            || approved.AsSpan().SequenceEqual(SHA256.HashData(Canonical(vault.Services, grant => grant.SecretSlug == secret.Slug, legacy: true))));
 
     /// <summary>SHA-256 of one service's whole policy, for noticing that it changed.</summary>
     public static byte[] ServiceHash(Service service) =>
@@ -35,15 +42,16 @@ public static class PolicyBinding
     public static byte[] For(VaultDocument vault, string secretSlug) =>
         Canonical(vault.Services, grant => grant.SecretSlug == secretSlug);
 
-    static byte[] Canonical(IEnumerable<Service> services, Func<Grant, bool> include)
+    static byte[] Canonical(IEnumerable<Service> services, Func<Grant, bool> include, bool legacy = false)
     {
         using var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer))
         {
             json.WriteStartArray();
-            json.WriteStringValue("tiresias/v1/policy-binding");
+            json.WriteStringValue(legacy ? "tiresias/v1/policy-binding" : "tiresias/v2/policy-binding");
             foreach (var service in services)
             {
+                var grantNames = service.Grants.Select(g => g.Name).ToArray();
                 for (var index = 0; index < service.Grants.Count; index++)
                 {
                     var grant = service.Grants[index];
@@ -53,6 +61,8 @@ public static class PolicyBinding
                     json.WriteStringValue(service.Slug);
                     json.WriteStringValue(service.Upstream.OriginalString);
                     json.WriteNumberValue(index);
+                    if (!legacy)
+                        Strings(json, grantNames);
                     json.WriteStringValue(grant.Name);
                     json.WriteStringValue(grant.SecretSlug);
                     Strings(json, grant.Rule.Methods.Order(StringComparer.Ordinal));

@@ -2390,14 +2390,6 @@ Close them, then choose the update in the tray menu again.</value>
   <data name="AdminIncidents_Where" xml:space="preserve">
     <value>Where</value>
   </data>
-  <data name="AdminIncidents_ConfirmReview" xml:space="preserve">
-    <value>Mark {0} service incidents through {1} reviewed for the signed-in user? Their history will remain available in Activity.</value>
-  </data>
-  <data name="AdminIncidents_ConfirmUnblock" xml:space="preserve">
-    <value>Unblock this program for the signed-in user and allow it to request credentials again? If the admin tier froze it, it is thawed and its network unblocked too.
-
-{0}</value>
-  </data>
   <data name="AdminIncidents_ReviewIncomplete" xml:space="preserve">
     <value>Review was not confirmed. Refresh to check the recorded status.</value>
   </data>

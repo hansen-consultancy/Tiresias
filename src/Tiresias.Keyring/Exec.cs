@@ -79,13 +79,30 @@ static class Exec
             foreach (var (name, value) in ExecPlan.Environment(credentials, PlaceholderMinter.Endpoint))
                 start.Environment[name] = value;
             using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {args.Rest[0]}.");
-            await child.WaitForExitAsync();
+            ConsoleCancelEventHandler ignoreCancel = (_, e) => e.Cancel = true;
+            Console.CancelKeyPress += ignoreCancel;
+            try
+            {
+                await child.WaitForExitAsync();
+            }
+            finally
+            {
+                Console.CancelKeyPress -= ignoreCancel;
+            }
             return child.ExitCode;
         }
         finally
         {
             foreach (var token in minted)
-                await client.PostAsync("/placeholder/revoke", new { token });
+            {
+                try
+                {
+                    await client.PostAsync("/placeholder/revoke", new { token });
+                }
+                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException)
+                {
+                }
+            }
         }
     }
 

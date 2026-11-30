@@ -165,7 +165,7 @@ public class ReachTests
                 Assert.That(steps, Is.Not.Empty, guide.ToString());
                 Assert.That(steps.Select(s => s.Copy).OfType<string>(), Has.None.Contain("$env:USERNAME"), guide.ToString());
                 foreach (var admin in steps.Where(s => s.Admin))
-                    Assert.That(admin.Copy, Does.Contain($"\"{Account}\""), guide.ToString());
+                    Assert.That(admin.Copy, Does.Contain($"'{Account}'"), guide.ToString());
             }
     }
 
@@ -173,7 +173,9 @@ public class ReachTests
     public void Leaving_docker_users_is_offered_only_when_the_pipe_doesn_t_name_the_account()
     {
         Assert.That(new ReachGuide(ReachTopic.DockerEngine).Steps(Account).Single(s => s.Admin).Copy,
-            Is.EqualTo($"Remove-LocalGroupMember -Group docker-users -Member \"{Account}\""));
+            Is.EqualTo($"Remove-LocalGroupMember -Group docker-users -Member '{Account}'"));
+        Assert.That(new ReachGuide(ReachTopic.DockerEngine).Steps(@"EXAMPLE\alice's$(calc)").Single(s => s.Admin).Copy,
+            Is.EqualTo(@"Remove-LocalGroupMember -Group docker-users -Member 'EXAMPLE\alice''s$(calc)'"));
         Assert.That(new ReachGuide(ReachTopic.DockerEngine, DirectGrant: true).Steps(Account), Has.None.Matches<GuideStep>(s => s.Admin));
         Assert.That(new ReachGuide(ReachTopic.Wsl, Distribution: "Ubuntu").Steps(Account)[1].Copy, Does.Contain("wsl -d Ubuntu"));
     }

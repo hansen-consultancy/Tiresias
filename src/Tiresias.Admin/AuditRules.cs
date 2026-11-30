@@ -39,20 +39,24 @@ static unsafe partial class AuditRules
     /// <returns>Why it wasn't, or <c>null</c>.</returns>
     public static string? Add(string path, string userSid) => Change(path, userSid, add: true);
 
-    /// <summary>Takes Tiresias's rule off a file, if it is still a regular file; whoever owns it now.</summary>
-    public static string? Remove(string path) => Change(path, null, add: false);
+    /// <summary>Takes Tiresias's rule off a held file of <paramref name="userSid"/>'s.</summary>
+    public static string? Remove(string path, string userSid) => Change(path, userSid, add: false);
 
-    static string? Change(string path, string? userSid, bool add)
+    static string? Change(string path, string userSid, bool add)
     {
         using var file = CreateFileW(path, ReadControl | AccessSystemSecurity, FileShareAll, IntPtr.Zero, OpenExisting,
             FileFlagOpenReparsePoint | FileFlagBackupSemantics, IntPtr.Zero);
         if (file.IsInvalid)
             return new Win32Exception().Message;
+        // A folder link on the way (redirected Documents, a moved profile) is routine, so it doesn't
+        // refuse on its own: the file at the end must still be the user's. Only taking a rule off a
+        // file reached straight, where it was put, skips the owner: whoever owns it now, the rule is ours.
+        var straight = FinalPath(file) is { } final && AdminHandBack.IsWhereAsked(path, final);
         if (!GetFileInformationByHandle(file, out var info))
             return new Win32Exception().Message;
         var descriptor = Descriptor(file);
         var owner = descriptor.Owner?.Value;
-        var refusal = AdminAudit.RuleRefusal((FileAttributes)info.Attributes, info.Links, owner, userSid ?? owner ?? "");
+        var refusal = AdminAudit.RuleRefusal((FileAttributes)info.Attributes, info.Links, owner, !add && straight ? owner ?? "" : userSid);
         if (refusal is not null)
             return refusal;
         var sacl = descriptor.SystemAcl ?? new RawAcl(GenericAcl.AclRevision, 1);
@@ -172,8 +176,20 @@ static unsafe partial class AuditRules
         public uint Attributes;
     }
 
+    static string? FinalPath(SafeFileHandle file)
+    {
+        var buffer = new char[1024];
+        uint length;
+        fixed (char* p = buffer)
+            length = GetFinalPathNameByHandleW(file, p, (uint)buffer.Length, 0);
+        return length == 0 || length >= buffer.Length ? null : new string(buffer, 0, (int)length);
+    }
+
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial uint GetFinalPathNameByHandleW(SafeFileHandle file, char* path, uint length, uint flags);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -96,6 +96,13 @@ public class SqlReadClassifierTests
     [TestCase("SELECT 1 /* */ ; /* */ DELETE FROM t")]
     [TestCase("SELECT 'a'DELETE FROM t")]
     [TestCase("SELECT [a]DELETE FROM t")]
+    [TestCase("SELECT 1COMMIT")]
+    [TestCase("SELECT 1EXEC [dbo].[proc]")]
+    [TestCase("SELECT 1WAITFOR DELAY '0:0:5'")]
+    [TestCase("SELECT 1USE master")]
+    [TestCase("SELECT 1.0UPDATE t SET a = 1")]
+    [TestCase("SELECT 0x1FEXEC")]
+    [TestCase("SELECT [xp_cmdshell]")]
     public void Hiding_a_write_behind_comments_case_or_odd_whitespace_does_not_help(string sql) =>
         Assert.That(SqlReadClassifier.Classify(sql).IsRead, Is.False);
 

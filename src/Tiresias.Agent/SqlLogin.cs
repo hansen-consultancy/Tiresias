@@ -10,7 +10,7 @@ namespace Tiresias.Agent;
 /// </summary>
 public static class SqlLogin
 {
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(30) };
 
     /// <returns>The login as a connection string, and when it is dropped.</returns>
     /// <exception cref="InvalidOperationException">The broker refused, with its reason.</exception>

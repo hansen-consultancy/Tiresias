@@ -19,6 +19,9 @@ public sealed class AgentPipeServer<TRequest, TReply, TCaller>(
     /// <summary>A client that connects and then says nothing is dropped after this.</summary>
     static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>Maximum concurrent in-flight connections; past this, callers wait.</summary>
+    const int MaxConnections = 64;
+
     /// <summary>Raised when one connection fails (the client went away mid-message, say). The server carries on.</summary>
     public event Action<Exception>? ConnectionFailed;
 
@@ -26,37 +29,61 @@ public sealed class AgentPipeServer<TRequest, TReply, TCaller>(
     /// <exception cref="IOException">Another process already serves this pipe (on Windows, where that can be told).</exception>
     public async Task RunAsync(CancellationToken stop)
     {
-        var first = true;
-        var running = new List<Task>();
-        while (!stop.IsCancellationRequested)
+        NamedPipeServerStream Create(bool first)
         {
             var options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
             if (first && OperatingSystem.IsWindows())
                 options |= PipeOptions.FirstPipeInstance;
-            NamedPipeServerStream pipe;
             try
             {
-                pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+                return new NamedPipeServerStream(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, options);
             }
             catch (Exception e) when (first && e is UnauthorizedAccessException or IOException)
             {
                 throw new IOException($"Another process is already serving '{pipeName}'.", e);
             }
-            first = false;
-            try
-            {
-                await pipe.WaitForConnectionAsync(stop);
-            }
-            catch (OperationCanceledException)
-            {
-                await pipe.DisposeAsync();
-                break;
-            }
-            running.RemoveAll(t => t.IsCompleted);
-            running.Add(ServeAsync(pipe, stop));
         }
-        await Task.WhenAll(running);
+
+        using var slots = new SemaphoreSlim(MaxConnections);
+        var listening = Create(first: true);
+        var running = new List<Task>();
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                try
+                {
+                    await slots.WaitAsync(stop);
+                    await listening.WaitForConnectionAsync(stop);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                var connected = listening;
+                listening = Create(first: false);
+                running.RemoveAll(t => t.IsCompleted);
+                running.Add(ServeThenFreeAsync(connected, slots, stop));
+            }
+        }
+        finally
+        {
+            await listening.DisposeAsync();
+            await Task.WhenAll(running);
+        }
+    }
+
+    async Task ServeThenFreeAsync(NamedPipeServerStream pipe, SemaphoreSlim slots, CancellationToken stop)
+    {
+        try
+        {
+            await ServeAsync(pipe, stop);
+        }
+        finally
+        {
+            slots.Release();
+        }
     }
 
     async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken stop)

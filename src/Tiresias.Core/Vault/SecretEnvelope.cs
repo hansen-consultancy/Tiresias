@@ -80,7 +80,8 @@ public static class SecretEnvelope
     /// <returns>The value, or <c>null</c> when the DEK is wrong or the secret was tampered with.</returns>
     public static byte[]? Open(SealedSecret secret, ReadOnlySpan<byte> dek)
     {
-        if (dek.Length != DekSize || secret.Ciphertext.Length < Aead.TagSize)
+        if (dek.Length != DekSize || secret.Nonce is null || secret.Nonce.Length != Aead.NonceSize
+            || secret.Ciphertext is null || secret.Ciphertext.Length < Aead.TagSize)
             return null;
         using var key = Key.Import(Aead, dek, KeyBlobFormat.RawSymmetricKey);
         var value = new byte[secret.Ciphertext.Length - Aead.TagSize];

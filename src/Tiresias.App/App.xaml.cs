@@ -448,9 +448,16 @@ public partial class App : Application
     static string[] ParentsOf(int? processId) =>
         processId is { } pid ? [.. ProcessTree.Ancestry(pid).Skip(1).Select(p => $"{p.Program} ({p.ProcessId})")] : [];
 
-    /// <summary>A request that came through <c>tir</c>: the program that ran it is the one asking, not <c>tir</c> itself.</summary>
+    /// <summary>A request that came through <c>tir</c>: only when the pipe peer is actually a trusted <c>tir.exe</c> do we attribute to its parent.</summary>
     static Asker TirCaller(PipeClient caller) =>
-        caller.ProcessId is { } pid && ProcessTree.ParentOf(pid) is { } parent ? new(parent.Program, parent.ProcessId) : new(caller.Image, caller.ProcessId);
+        IsExpectedHelper(caller, "tir.exe") && caller.ProcessId is { } pid && ProcessTree.ParentOf(pid) is { } parent
+            ? new(parent.Program, parent.ProcessId)
+            : new(caller.Image, caller.ProcessId);
+
+    static bool IsExpectedHelper(PipeClient caller, string expectedFileName) =>
+        caller.Image is { Length: > 0 } image
+        && Path.GetFileName(image).Equals(expectedFileName, StringComparison.OrdinalIgnoreCase)
+        && RecoveryHelperImage.IsTrustedOwnBinary(image);
 
     void StartControlPipe()
     {
@@ -509,7 +516,7 @@ public partial class App : Application
             return new(true, new Dictionary<string, string>(), Text.Get("Environment_NoneSealed"));
         var program = $"devcontainer {devcontainer.Folder}";
         var accesses = variables.Select(v => EnvironmentVariableAccess.For(snapshot.Environment, v.Name, devcontainer.Folder, endpoint)).ToArray();
-        if (!devcontainerTickets.AllAllowed(ticket, accesses))
+        if (!devcontainerTickets.AllAllowed(ticket, accesses, scope: "env"))
         {
             var answer = await consent!.AskDevcontainerAsync(devcontainer.Folder, terms, ct);
             if (answer == ConsentAnswer.Deny)
@@ -518,8 +525,9 @@ public partial class App : Application
                 return new(false, Message: "Not approved.");
             }
             if (answer == ConsentAnswer.AllowForSession)
-                devcontainerTickets.Allow(ticket, accesses);
+                devcontainerTickets.Allow(ticket, accesses, scope: "env");
         }
+        snapshot.EnsureCurrent();
         var delivery = await snapshot.DeliverAsync(variables, endpoint,
             (placeholder, _) => PlaceholderMinter.MintAsync(hello, placeholder, $"devcontainer:{Path.GetFileName(devcontainer.Folder)}", "Docker Desktop (devcontainer)"),
             PlaceholderMinter.RevokeAsync, ct, () => host.Keys.Hello == hello);
@@ -555,7 +563,7 @@ public partial class App : Application
             return new(false, Message: Text.Format("Environment_NotSealed", string.Join(", ", missing)));
         var program = $"devcontainer {devcontainer.Folder} (git {git.Host})";
         var access = EnvironmentVariableAccess.For(snapshot.Environment, git.Variable, devcontainer.Folder, endpoint);
-        if (!devcontainerTickets.AllAllowed(ticket, [access]))
+        if (!devcontainerTickets.AllAllowed(ticket, [access], scope: "git"))
         {
             var answer = await consent!.AskDevcontainerAsync(devcontainer.Folder, terms, ct, gitHost: git.Host);
             if (answer == ConsentAnswer.Deny)
@@ -564,8 +572,9 @@ public partial class App : Application
                 return new(false, Message: "Not approved.");
             }
             if (answer == ConsentAnswer.AllowForSession)
-                devcontainerTickets.Allow(ticket, [access]);
+                devcontainerTickets.Allow(ticket, [access], scope: "git");
         }
+        snapshot.EnsureCurrent();
         var delivery = await snapshot.DeliverAsync(variables, endpoint,
             (_, _) => throw new InvalidOperationException("A git token is never a placeholder."),
             PlaceholderMinter.RevokeAsync, ct, () => host.Keys.Hello == hello);
@@ -585,6 +594,8 @@ public partial class App : Application
                 return new(true, State: await Dispatcher.InvokeAsync(() => Text.Of(TrayStatus.Describe(Snapshot()).Headline)),
                     Build: Text.Of(AppBuild.Current.Label), Folder: AppBuild.Current.Folder);
             case ControlRequest.Quit:
+                if (!IsExpectedHelper(caller, "Tiresias.exe"))
+                    return new(false, "Only Tiresias may ask this copy to quit.");
                 if (await Dispatcher.InvokeAsync(() => Busy))
                     return new(false, Text.Get("Startup_SwitchBusy"));
                 AppLog.Info("quitting: another copy is taking over");
@@ -595,8 +606,20 @@ public partial class App : Application
                 await Dispatcher.InvokeAsync(ShowHome);
                 return new(true);
             case ControlRequest.Consent:
-                var approved = await consent!.AskPlaceholderAsync(request.Title ?? "tir", request.Lines ?? [], caller.Image, TirCaller(caller), ct);
+            {
+                var asker = TirCaller(caller);
+                if ((asker.Image ?? caller.Image) is { } target)
+                {
+                    var policy = await Guard.CheckAsync(target, caller.Image, ct);
+                    if (policy.Refusal is { } refused)
+                    {
+                        Host.RecordPolicyRefusal("consent", request.Title ?? "tir", asker.Image, caller.Image, refused);
+                        return new(true, refused, Approved: false);
+                    }
+                }
+                var approved = await consent!.AskPlaceholderAsync(request.Title ?? "tir", request.Lines ?? [], caller.Image, asker, ct);
                 return new(true, Approved: approved);
+            }
             case ControlRequest.Environment:
                 return await EnvironmentForAsync(request, caller, ct);
             case ControlRequest.ShellEnvironment:
@@ -618,9 +641,18 @@ public partial class App : Application
     async Task<ControlReply> EnvironmentForAsync(ControlRequest request, PipeClient client, CancellationToken ct)
     {
         var caller = client.Image;
+        var asker = TirCaller(client);
+        var program = request.Title ?? "tir run";
+        var target = asker.Image ?? caller ?? "";
+        var policy = await Guard.CheckAsync(target, caller, ct);
+        if (policy.Refusal is { } refused)
+        {
+            Host.RecordPolicyRefusal("environment", program, asker.Image, caller, refused);
+            return new(true, refused, Approved: false);
+        }
         if (!host!.Keys.IsUnlocked)
         {
-            var (unlocked, message) = await Dispatcher.InvokeAsync(() => UnlockAsync(PromptReason.ProgramAsked(TirCaller(client).Image), interactive: false)).Task.Unwrap();
+            var (unlocked, message) = await Dispatcher.InvokeAsync(() => UnlockAsync(PromptReason.ProgramAsked(asker.Image), interactive: false)).Task.Unwrap();
             if (!unlocked)
                 return new(false, message);
         }
@@ -637,14 +669,21 @@ public partial class App : Application
             terms = [.. terms, Text.Format("Environment_DevcontainerTicket", DevcontainerWire.TicketVariable, devcontainer)];
         else if (variables.Count == 0)
             return new(true, Text.Get("Environment_NoneSealed"), Approved: true, Variables: new Dictionary<string, string>());
-        var program = request.Title ?? "tir run";
-        var asker = TirCaller(client);
         var approved = await consent!.AskEnvironmentAsync(program, request.Lines, terms, caller, asker, ct);
         if (!approved)
         {
             host.RecordEnvironment(false, program, terms, asker.Image ?? caller, request.Lines);
             return new(true, Approved: false);
         }
+        var postPolicy = await Guard.CheckAsync(target, caller, ct);
+        if (postPolicy.RefusalSince(policy) is { } postRefusal)
+        {
+            Host.RecordPolicyRefusal("environment", program, asker.Image, caller, postRefusal);
+            return new(true, postRefusal, Approved: false);
+        }
+        if (host.Keys.Hello != hello)
+            return new(false, Text.Get("Environment_Locked"));
+        snapshot.EnsureCurrent();
         // tir revokes these placeholders when the command exits.
         var delivery = await snapshot.DeliverAsync(variables, endpoint,
             (placeholder, _) => PlaceholderMinter.MintAsync(hello, placeholder, $"run:{program}", caller), PlaceholderMinter.RevokeAsync, ct,
@@ -794,7 +833,7 @@ public partial class App : Application
             ClearEnvironmentConsent();
             return new(true, Approved: false);
         }
-        if (caller.ProcessId is not { } pid || ProcessTree.ParentOf(pid) is not { } program)
+        if (!IsExpectedHelper(caller, "nuget-plugin-tiresias.exe") || caller.ProcessId is not { } pid || ProcessTree.ParentOf(pid) is not { } program)
             return new(false, Text.Get("Shell_Unrecognised"));
         var policy = await Guard.CheckAsync(program.Program, caller.Image, ct);
         ControlReply Refuse(string why)

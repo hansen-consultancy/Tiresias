@@ -353,9 +353,13 @@ public static partial class Doctor
         }
         var exe = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
         if (exe > 0)
-            return command[..(exe + 4)];
+        {
+            var candidate = command[..(exe + 4)];
+            return candidate.Contains('"', StringComparison.Ordinal) ? null : candidate;
+        }
         var space = command.IndexOf(' ', StringComparison.Ordinal);
-        return space < 0 ? (command.Length > 0 ? command : null) : command[..space];
+        var plain = space < 0 ? (command.Length > 0 ? command : null) : command[..space];
+        return plain is not null && plain.Contains('"', StringComparison.Ordinal) ? null : plain;
     }
 
     /// <summary>The program paths on the blocklist (<c>blocklist.json</c>); none when it is missing or damaged.</summary>

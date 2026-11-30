@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>tiresias-admin-helper</AssemblyName>
+    <AssemblyTitle>Tiresias admin tier</AssemblyTitle>
+    <Product>Tiresias admin tier</Product>
+    <DefineConstants>$(DefineConstants);ADMIN_HELPER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The elevated image loads only Windows system DLLs, including its startup dependencies. -->
+    <LinkerArg Include="/DEPENDENTLOADFLAG:0x800" />
+    <Compile Include="../Tiresias.Core/AdminTier/AdminAudit.cs" Link="AdminAudit.cs" />
+    <Compile Include="../Tiresias.Core/AdminTier/AdminCopySource.cs" Link="AdminCopySource.cs" />
+    <Compile Include="../Tiresias.Core/AdminTier/AdminDecoys.cs" Link="AdminDecoys.cs" />
+    <Compile Include="../Tiresias.Core/AdminTier/AdminFreeze.cs" Link="AdminFreeze.cs" />
+    <Compile Include="../Tiresias.Core/AdminTier/AdminIncidentHistory.cs" Link="AdminIncidentHistory.cs" />
+    <Compile Include="../Tiresias.Core/AdminTier/AdminInstallPlan.cs" Link="AdminInstallPlan.cs" />
+    <Compile Include="../Tiresias.Core/Decoys/DecoyPlan.cs" Link="DecoyPlan.cs" />
+    <Compile Include="../Tiresias.Core/Decoys/DecoyReads.cs" Link="DecoyReads.cs" />
+    <Compile Include="../Tiresias.Core/Decoys/DecoySet.cs" Link="DecoySet.cs" />
+    <Compile Include="../Tiresias.Admin/AuditRules.cs" Link="AuditRules.cs" />
+    <Compile Include="../Tiresias.Admin/NetworkBlock.cs" Link="NetworkBlock.cs" />
+    <Compile Include="../Tiresias.Admin/ProcessFreezer.cs" Link="ProcessFreezer.cs" />
+    <Compile Include="../Tiresias.Agent/AdminDecoys.cs" Link="AdminDecoys.Agent.cs" />
+    <Compile Include="../Tiresias.Agent/AdminFreezes.cs" Link="AdminFreezes.cs" />
+    <Compile Include="../Tiresias.Agent/AdminService.cs" Link="AdminService.cs" />
+    <Compile Include="../Tiresias.Agent/AdminTierSetup.cs" Link="AdminTierSetup.cs" />
+    <Compile Include="../Tiresias.Agent/DecoyEnrollment.cs" Link="DecoyEnrollment.cs" />
+    <Compile Include="../Tiresias.Agent/ServicePipeIdentity.cs" Link="ServicePipeIdentity.cs" />
+    <Compile Include="../Tiresias.Agent/SourceHandle.cs" Link="SourceHandle.cs" />
+  </ItemGroup>
+</Project>

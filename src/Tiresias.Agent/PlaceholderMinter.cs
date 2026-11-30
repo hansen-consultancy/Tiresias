@@ -69,7 +69,15 @@ public static class PlaceholderMinter
         {
             using var client = BrokerClient.For(broker);
             foreach (var token in list)
-                await client.PostAsync("/placeholder/revoke", new { token });
+            {
+                try
+                {
+                    await client.PostAsync("/placeholder/revoke", new { token });
+                }
+                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException)
+                {
+                }
+            }
         }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)
         {

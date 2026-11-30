@@ -63,6 +63,16 @@ public class RequestSignatureTests
         var sig = RequestSignature.Sign(key, "POST", "/lease/seal", ts, Body);
         Assert.That(RequestSignature.Verify(key.PublicKey, "POST", "/lease/seal", ts, Body, sig, Now), Is.EqualTo(valid));
     }
+
+    [TestCase(long.MaxValue)]
+    [TestCase(long.MinValue)]
+    [TestCase(999_999_999_999_999_999L)]
+    public void Out_of_range_timestamps_fail_closed_without_throwing(long extreme)
+    {
+        using var key = NewKey();
+        var sig = RequestSignature.Sign(key, "POST", "/lease/seal", Ts, Body);
+        Assert.That(RequestSignature.Verify(key.PublicKey, "POST", "/lease/seal", extreme, Body, sig, Now), Is.False);
+    }
 }
 
 public class LeaseOfferTests

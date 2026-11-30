@@ -106,10 +106,13 @@ public static class PathGuard
         if (pathAndQuery.Length == 0 || pathAndQuery[0] != '/')
             return false;
 
+        if (pathAndQuery.Contains('#', StringComparison.Ordinal) || pathAndQuery.Any(char.IsControl))
+            return false;
+
         var queryStart = pathAndQuery.IndexOf('?', StringComparison.Ordinal);
         var path = queryStart < 0 ? pathAndQuery : pathAndQuery[..queryStart];
 
-        if (path.Contains('\\', StringComparison.Ordinal) || path.Contains("//", StringComparison.Ordinal) || path.Any(char.IsControl))
+        if (path.Contains('\\', StringComparison.Ordinal) || path.Contains("//", StringComparison.Ordinal))
             return false;
         for (var escape = path.IndexOf('%', StringComparison.Ordinal); escape >= 0; escape = path.IndexOf('%', escape, StringComparison.Ordinal))
         {

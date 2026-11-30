@@ -77,6 +77,19 @@ public static class TrustChainVerifier
     static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
 
     /// <summary>
+    /// When revoking an admin's or a paper device started needing presence, a quorum of admins and
+    /// a quorum left standing. Chains replay from genesis, so links signed before then are held to
+    /// the rules they were signed under, or every existing chain with such a revoke would fail.
+    /// </summary>
+    /// <remarks>
+    /// A link's time is what its signers say. Links past the reader's accepted head are held to the
+    /// strict rules whatever they claim, and from the first link dated after this, time can't run
+    /// backward. What stays open: a reader with no accepted head, on a chain whose newest link
+    /// predates this, accepts a backdated revoke under the old rules.
+    /// </remarks>
+    internal static readonly DateTimeOffset StrictRevokeFrom = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
     /// Whether the chain in <paramref name="chainJson"/> names <paramref name="deviceId"/>'s Windows
     /// Hello key; <c>null</c> when the bytes aren't a chain from that genesis or the device isn't in it.
     /// </summary>
@@ -99,7 +112,7 @@ public static class TrustChainVerifier
         if (links.Count == 0 || TrustChain.Hash(links[0]) != pinnedGenesisHash)
             return Fail(TrustFailureKind.GenesisMismatch, 0, "genesis does not match the pinned hash");
 
-        var replay = new Replay();
+        var replay = new Replay(previouslyAcceptedHead?.Seq);
         var prev = TrustChain.ZeroHash;
         for (var i = 0; i < links.Count; i++)
         {
@@ -117,7 +130,8 @@ public static class TrustChainVerifier
 
     static TrustVerification Fail(TrustFailureKind kind, long seq, string detail) => new(null, new(kind, seq, detail));
 
-    sealed class Replay
+    /// <param name="acceptedSeq">The last link this reader already accepted; every link past it is new to it, so the strict revoke rules hold there whatever date the link claims.</param>
+    sealed class Replay(long? acceptedSeq = null)
     {
         string tenant = "";
         TrustPolicy policy = new();
@@ -126,6 +140,8 @@ public static class TrustChainVerifier
         readonly HashSet<string> retired = [];
         readonly Dictionary<string, byte[]> brokers = [];
         readonly List<BreakGlassUse> breakGlass = [];
+        DateTimeOffset latest = DateTimeOffset.MinValue;
+        bool strictRevoke;
 
         public TrustState Snapshot(ChainHead head) =>
             new(tenant, head, users.ToDictionary(), devices.ToDictionary(), brokers.ToDictionary(), policy, breakGlass.ToArray());
@@ -137,6 +153,14 @@ public static class TrustChainVerifier
 
             if ((seq == 0) != (link.Body is Genesis))
                 return Failed(TrustFailureKind.InvalidLink, "genesis must be the first link, and only the first");
+
+            // Links from StrictRevokeFrom on keep time order, so a later link can't backdate itself
+            // past the stricter revoke rules; earlier links were accepted without them and still are.
+            if (latest >= StrictRevokeFrom && link.Time < latest)
+                return Failed(TrustFailureKind.InvalidLink, "link time moves backward");
+            if (link.Time > latest)
+                latest = link.Time;
+            strictRevoke = link.Time >= StrictRevokeFrom || seq > acceptedSeq;
 
             // Keys this link introduces.
             var introduced = new Dictionary<string, TrustedDevice>();
@@ -169,7 +193,11 @@ public static class TrustChainVerifier
                 if (!IsHelloKey(bind.Hello))
                     return Failed(TrustFailureKind.InvalidLink, $"invalid Hello key for '{bind.DeviceId}'");
             }
-            if (link.Body is Genesis { PaperKey.Paper: false } or Genesis { Device.Paper: true } or AddUser { Device.Paper: true } or AddUser { PaperKey.Paper: false })
+            if (link.Body is Genesis { Device: null } or Genesis { PaperKey: null } or AddUser { Device: null } or AddDevice { Device: null })
+                return Failed(TrustFailureKind.InvalidLink, "required device reference is missing");
+            if (link.Body is Genesis { PaperKey.Paper: false } or Genesis { Device.Paper: true }
+                or AddUser { Device.Paper: true } or AddUser { PaperKey.Paper: false }
+                or AddDevice { Device.Paper: true })
                 return Failed(TrustFailureKind.InvalidLink, "paper key flags do not match their roles");
 
             // Every signature is a countersignature or an active device's authorization.
@@ -207,8 +235,11 @@ public static class TrustChainVerifier
             if (Authorize(link.Body, authorizers.Values) is { } refusal)
                 return refusal with { Seq = seq };
 
-            if (link.Body is AddDevice or AddUser or AddBroker or SetPolicy or BindHello
-                && authorizers.Values.FirstOrDefault(a => !a.Paper && !present.Contains(a.Id)) is { } unseen)
+            var needsPresence = link.Body is AddDevice or AddUser or AddBroker or SetPolicy or BindHello
+                || (strictRevoke && link.Body is RevokeDevice rev && devices.TryGetValue(rev.DeviceId, out var revokedTarget)
+                    && (revokedTarget.Paper || (users.TryGetValue(revokedTarget.User, out var revokedUser) && revokedUser.Admin
+                        && authorizers.Values.Any(a => a.User != revokedTarget.User))));
+            if (needsPresence && authorizers.Values.FirstOrDefault(a => !a.Paper && !present.Contains(a.Id)) is { } unseen)
                 return Failed(TrustFailureKind.PresenceRequired, unseen.Hello is null
                     ? $"'{unseen.Id}' has no Hello key in the chain yet: bind one first"
                     : $"'{unseen.Id}' signed without its Hello key");
@@ -229,8 +260,16 @@ public static class TrustChainVerifier
                     users[u.User] = new(u.User, u.Admin);
                     break;
                 case RevokeDevice r:
+                    var revokedOwner = devices[r.DeviceId].User;
                     devices.Remove(r.DeviceId);
                     retired.Add(r.DeviceId);
+                    if (strictRevoke && users.TryGetValue(revokedOwner, out var ownerAccount) && ownerAccount.Admin)
+                    {
+                        var reachableAdmins = users.Values.Count(u => u.Admin && devices.Values.Any(d => d.User == u.Name));
+                        if (reachableAdmins < policy.AdminThreshold)
+                            return Failed(TrustFailureKind.InvalidLink,
+                                $"revoking '{r.DeviceId}' leaves {reachableAdmins} admin(s) with active keys, below admin threshold {policy.AdminThreshold}");
+                    }
                     break;
                 case RemoveUser r:
                     users.Remove(r.User);
@@ -285,6 +324,13 @@ public static class TrustChainVerifier
                         return Failed(TrustFailureKind.InvalidLink, $"'{r.DeviceId}' is not an active device");
                     if (authorizers.Count == 0 || authorizers.Any(a => a.User != target.User && !IsAdmin(a)))
                         return Failed(TrustFailureKind.UnauthorizedSigner, "revoke-device must be signed by the device's user or an admin");
+                    if (strictRevoke && authorizers.Any(a => a.User != target.User)
+                        && (target.Paper || (users.TryGetValue(target.User, out var targetUser) && targetUser.Admin)))
+                    {
+                        var distinctAdmins = authorizers.Where(IsAdmin).Select(a => a.User).Distinct().Count();
+                        if (distinctAdmins < policy.AdminThreshold)
+                            return Failed(TrustFailureKind.InsufficientAdminSignatures, $"{distinctAdmins} of {policy.AdminThreshold} admin users signed");
+                    }
                     return null;
                 case AddUser u when users.ContainsKey(u.User):
                     return Failed(TrustFailureKind.InvalidLink, $"user '{u.User}' already exists");

@@ -6,12 +6,6 @@ using System.Text;
 namespace Tiresias.Decoys;
 
 /// <summary>
-/// A use of a decoy: what was presented, on which endpoint, and the local process that connected.
-/// <paramref name="ProcessId"/> is <c>null</c> when the connection's owner couldn't be found.
-/// </summary>
-public sealed record DecoyHit(DecoyUse Use, string Endpoint, int? ProcessId, string? Program, DateTimeOffset At);
-
-/// <summary>
 /// The decoys' endpoints on loopback: an HTTP port (the admin URL, the OpenAI base URL, the RavenDB
 /// URL) and a SQL Server port. Every connection is a hit, since only a decoy names these ports; the
 /// process is identified as soon as it connects, while the connection is still there. Each caller

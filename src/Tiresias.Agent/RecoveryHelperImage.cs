@@ -9,20 +9,33 @@ using IOPath = System.IO.Path;
 namespace Tiresias.Agent;
 
 /// <summary>Holds the verified client, helper and their parent directories until the launch has completed.</summary>
-internal sealed unsafe partial class RecoveryHelperImage : IDisposable
+public sealed unsafe partial class RecoveryHelperImage : IDisposable
 {
     internal const string HelperName = "tiresias-recovery.exe";
+    internal const string AdminHelperName = "tiresias-admin-helper.exe";
     const string Unavailable = "Recovery enrollment requires the matching helper from a signed Tiresias release. Install or repair the signed release and retry.";
+    const string AdminUnavailable = "Admin tier operations require the matching helper from a signed Tiresias release. Install or repair the signed release and retry.";
+
+    internal sealed record HelperSpec(string FileName, string OriginalName, string Product, string Unavailable);
+
+    internal static readonly HelperSpec RecoverySpec = new(HelperName, "tiresias-recovery.dll", "Tiresias recovery enrollment", Unavailable);
+    internal static readonly HelperSpec AdminSpec = new(AdminHelperName, "tiresias-admin-helper.dll", "Tiresias admin tier", AdminUnavailable);
+
     readonly List<SourceHandle> held = [];
 
     public string Path { get; }
 
     RecoveryHelperImage(string path) => Path = path;
 
-    public static RecoveryHelperImage Open()
+    public static RecoveryHelperImage Open() => Open(RecoverySpec);
+
+    /// <summary>Opens and verifies the NativeAOT admin-tier helper from the same signed release as this client.</summary>
+    public static RecoveryHelperImage OpenAdminHelper() => Open(AdminSpec);
+
+    static RecoveryHelperImage Open(HelperSpec spec)
     {
-        var client = Environment.ProcessPath ?? throw new InvalidOperationException(Unavailable);
-        var verified = OpenForClient(client);
+        var client = Environment.ProcessPath ?? throw new InvalidOperationException(spec.Unavailable);
+        var verified = OpenForClient(client, spec);
         try
         {
             // Query the running image again after locking the entire path. The cached ProcessPath
@@ -31,7 +44,7 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
             var size = (uint)current.Length;
             fixed (char* buffer = current)
                 if (!QueryFullProcessImageNameW(-1, 0, buffer, ref size) || !AdminHandBack.IsWhereAsked(client, new(current[..(int)size])))
-                    throw new InvalidOperationException(Unavailable);
+                    throw new InvalidOperationException(spec.Unavailable);
             return verified;
         }
         catch
@@ -41,31 +54,35 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
         }
     }
 
-    internal static RecoveryHelperImage OpenForClient(string client)
+    internal static RecoveryHelperImage OpenForClient(string client) => OpenForClient(client, RecoverySpec);
+
+    internal static RecoveryHelperImage OpenAdminHelperForClient(string client) => OpenForClient(client, AdminSpec);
+
+    static RecoveryHelperImage OpenForClient(string client, HelperSpec spec)
     {
         if (!IOPath.IsPathFullyQualified(client) || client.StartsWith(@"\\", StringComparison.Ordinal) ||
             ClientProduct(IOPath.GetFileName(client)) is null)
-            throw new InvalidOperationException(Unavailable);
+            throw new InvalidOperationException(spec.Unavailable);
         var folder = new DirectoryInfo(IOPath.GetDirectoryName(client)!);
-        var image = new RecoveryHelperImage(IOPath.Combine(folder.FullName, HelperName));
+        var image = new RecoveryHelperImage(IOPath.Combine(folder.FullName, spec.FileName));
         try
         {
             var ancestors = new Stack<DirectoryInfo>();
             for (DirectoryInfo? next = folder; next is not null; next = next.Parent)
                 ancestors.Push(next);
             foreach (var directory in ancestors)
-                image.Hold(directory.FullName, directory: true);
-            var host = image.Read(client);
-            var helper = image.Read(image.Path);
-            if (!Matches(IOPath.GetFileName(client), host, helper))
-                throw new InvalidOperationException(Unavailable);
+                image.Hold(directory.FullName, directory: true, spec.Unavailable);
+            var host = image.Read(client, spec.Unavailable);
+            var helper = image.Read(image.Path, spec.Unavailable);
+            if (!Matches(IOPath.GetFileName(client), host, helper, spec))
+                throw new InvalidOperationException(spec.Unavailable);
             return image;
         }
         catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException or CryptographicException
             or BadImageFormatException or ArgumentException)
         {
             image.Dispose();
-            throw new InvalidOperationException(Unavailable, e);
+            throw new InvalidOperationException(spec.Unavailable, e);
         }
         catch
         {
@@ -74,13 +91,13 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
         }
     }
 
-    SourceHandle Hold(string path, bool directory)
+    SourceHandle Hold(string path, bool directory, string unavailable)
     {
         var source = SourceHandle.Open(path, directory);
         held.Add(source);
         if (!AdminHandBack.IsWhereAsked(path, source.FinalPath) || source.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
             source.Attributes.HasFlag(FileAttributes.Directory) != directory || (!directory && source.Links != 1))
-            throw new InvalidOperationException(Unavailable);
+            throw new InvalidOperationException(unavailable);
         return source;
     }
 
@@ -96,25 +113,100 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
     static string? ClientProduct(string filename) => filename.Equals("tir.exe", StringComparison.OrdinalIgnoreCase) ? "tir"
         : filename.Equals("Tiresias.exe", StringComparison.OrdinalIgnoreCase) ? "Tiresias" : null;
 
-    internal static bool Matches(string clientName, ReleaseImage client, ReleaseImage helper) =>
+    internal static bool Matches(string clientName, ReleaseImage client, ReleaseImage helper) => Matches(clientName, client, helper, RecoverySpec);
+
+    internal static bool MatchesAdminHelper(string clientName, ReleaseImage client, ReleaseImage helper) => Matches(clientName, client, helper, AdminSpec);
+
+    static bool Matches(string clientName, ReleaseImage client, ReleaseImage helper, HelperSpec spec) =>
         ClientProduct(clientName) is { } product && client.Product == product && client.OriginalName == product + ".dll"
-        && helper.OriginalName == "tiresias-recovery.dll" && helper.Product == "Tiresias recovery enrollment"
+        && helper.OriginalName == spec.OriginalName && helper.Product == spec.Product
         && client.FileVersion.Length > 0 && client.FileVersion == helper.FileVersion
         && client.ProductVersion.Length > 0 && client.ProductVersion == helper.ProductVersion
         && client.Machine == helper.Machine && helper.NativeHelper && client.Signer.Length > 0 && client.Signer == helper.Signer;
 
-    ReleaseImage Read(string path)
+    ReleaseImage Read(string path, string unavailable)
     {
-        var source = Hold(path, directory: false);
+        var source = Hold(path, directory: false, unavailable);
         return ReadMetadata(path, VerifiedSigner(path, source));
     }
 
     internal static string VerifiedSigner(string path, SourceHandle source)
     {
-        string? signer = null;
-        if (!SurfaceProbe.VerifyEmbeddedSignature(path, source.Handle.DangerousGetHandle(), state => (signer = MachineTrustedSigner(state)) is not null))
+        if (TryVerifiedIdentity(path, source.Handle.DangerousGetHandle()) is not { } identity)
             throw new InvalidOperationException(Unavailable);
-        return signer!;
+        return identity.Thumbprint;
+    }
+
+    /// <summary>Verifies an embedded Authenticode signature chained to a LocalMachine root CA on an already-open handle.</summary>
+    internal static (string Thumbprint, string Subject)? TryVerifiedIdentity(string path, nint fileHandle)
+    {
+        (string Thumbprint, string Subject)? identity = null;
+        return SurfaceProbe.VerifyEmbeddedSignature(path, fileHandle, state => (identity = MachineTrustedIdentity(state)) is not null)
+            ? identity : null;
+    }
+
+    /// <summary>Verifies an embedded Authenticode signature chained to a LocalMachine root CA for a file on disk.</summary>
+    public static (string Thumbprint, string Subject)? TryVerifiedIdentity(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !IOPath.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var source = SourceHandle.Open(path, directory: false);
+            return source.Attributes.HasFlag(FileAttributes.ReparsePoint) || source.Attributes.HasFlag(FileAttributes.Directory)
+                ? null
+                : TryVerifiedIdentity(path, source.Handle.DangerousGetHandle());
+        }
+        catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    static readonly Lazy<(string Thumbprint, string Subject)?> CurrentIdentity = new(() => TryVerifiedIdentity(Environment.ProcessPath));
+
+    /// <summary>The machine-trusted Authenticode signer of the currently running executable, or <c>null</c> in unsigned local builds.</summary>
+    public static (string Thumbprint, string Subject)? CurrentProcessSigner => CurrentIdentity.Value;
+
+    /// <summary>
+    /// Whether this process is a local build with no Authenticode signature at all. A signed build
+    /// whose signature does not verify is not one: it trusts nothing rather than everything.
+    /// </summary>
+    public static bool UnsignedBuild => CurrentProcessSigner is null && !CarriesSignature.Value;
+
+    static readonly Lazy<bool> CarriesSignature = new(() => HasSignatureTable(Environment.ProcessPath));
+
+    /// <summary>
+    /// Whether <paramref name="path"/> has an Authenticode signature table. Anything that can't be
+    /// read counts as signed: only a file seen to carry no signature makes an unsigned build.
+    /// </summary>
+    internal static bool HasSignatureTable(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return true;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var image = new PEReader(stream);
+            return image.PEHeaders.PEHeader is not { CertificateTableDirectory.Size: 0 };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="path"/> is signed by the same machine-trusted publisher as this process.
+    /// Returns <c>true</c> only in unsigned local development builds (<see cref="UnsignedBuild"/>).
+    /// The publisher is matched by subject, not thumbprint, so a renewed certificate still matches.
+    /// </summary>
+    public static bool IsTrustedOwnBinary(string? path)
+    {
+        if (CurrentProcessSigner is not { } self)
+            return UnsignedBuild;
+        return TryVerifiedIdentity(path) is { } other
+            && string.Equals(other.Subject, self.Subject, StringComparison.Ordinal);
     }
 
     internal static ReleaseImage ReadMetadata(string path, string signer)
@@ -200,7 +292,7 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
         return false;
     }
 
-    static string? MachineTrustedSigner(nint state)
+    static (string Thumbprint, string Subject)? MachineTrustedIdentity(nint state)
     {
         var provider = WTHelperProvDataFromStateData(state);
         var signer = provider == 0 ? null : WTHelperGetProvSignerFromChain(provider, 0, 0, 0);
@@ -217,7 +309,7 @@ internal sealed unsafe partial class RecoveryHelperImage : IDisposable
         using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         return store.Certificates.FindByThumbprint(HashAlgorithmName.SHA256, root.GetCertHash(HashAlgorithmName.SHA256)).Count != 0
-            ? leaf.GetCertHashString(HashAlgorithmName.SHA256) : null;
+            ? (leaf.GetCertHashString(HashAlgorithmName.SHA256), leaf.Subject) : null;
     }
 
     [StructLayout(LayoutKind.Sequential)]

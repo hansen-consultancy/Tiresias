@@ -109,17 +109,26 @@ static class DecoysCommand
         return true;
     }
 
-    /// <summary><c>tir decoys release</c>, elevated: this process when it already is, otherwise a copy started through UAC.</summary>
+    /// <summary>Runs decoy adopt/release elevated: in-process when already elevated, otherwise through the verified NativeAOT admin helper.</summary>
     static AdminSetupResult? RunElevated(bool enroll)
     {
         if (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
             return AdminTierSetup.Run(enroll ? "adopt-decoys" : "release-decoys", AppContext.BaseDirectory);
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["decoys", enroll ? "enroll" : "release"]) { UseShellExecute = true, Verb = "runas" });
+            using var executable = RecoveryHelperImage.OpenAdminHelper();
+            using var process = Process.Start(new ProcessStartInfo(executable.Path, ["--admin-tier", enroll ? "adopt-decoys" : "release-decoys"])
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+            });
             if (process is null || !process.WaitForExit(TimeSpan.FromMinutes(2)))
                 return AdminSetupResult.Failed;
             return (AdminSetupResult)process.ExitCode;
+        }
+        catch (InvalidOperationException)
+        {
+            return AdminSetupResult.FilesMissing;
         }
         catch (Win32Exception)
         {

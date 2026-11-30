@@ -27,8 +27,19 @@ static class LengthPrefixedJson
         var length = BinaryPrimitives.ReadInt32LittleEndian(header);
         if (length <= 0 || length > maxBytes)
             throw new InvalidDataException($"{peer} message of {length} bytes is out of range.");
-        var body = new byte[length];
-        await stream.ReadExactlyAsync(body, ct).ConfigureAwait(false);
-        return JsonSerializer.Deserialize<T>(body, options) ?? throw new InvalidDataException($"Empty {peer.ToLowerInvariant()} message.");
+        // Read incrementally so a peer sending only 4 bytes cannot force an immediate maxBytes allocation.
+        using var body = new MemoryStream(Math.Min(length, 4096));
+        var chunk = new byte[Math.Min(length, 8192)];
+        var remaining = length;
+        while (remaining > 0)
+        {
+            var read = await stream.ReadAsync(chunk.AsMemory(0, Math.Min(remaining, chunk.Length)), ct).ConfigureAwait(false);
+            if (read == 0)
+                throw new EndOfStreamException();
+            body.Write(chunk, 0, read);
+            remaining -= read;
+        }
+        return JsonSerializer.Deserialize<T>(body.GetBuffer().AsSpan(0, (int)body.Length), options)
+            ?? throw new InvalidDataException($"Empty {peer.ToLowerInvariant()} message.");
     }
 }

@@ -53,6 +53,9 @@ public sealed record PackageFix(PackageChange Change, string Name, PackageComman
 /// </summary>
 public static partial class Packages
 {
+    /// <summary>Whether <paramref name="id"/> is safe to interpolate into a shell command for <paramref name="manager"/>.</summary>
+    public static bool IsSafePackageId(string manager, string id) => manager == "npm" ? NpmName(id) : Plain(id);
+
     /// <summary>The managers a global tool can be updated and uninstalled with.</summary>
     public static bool Manages(string manager) => manager is "dotnet" or "npm";
 

@@ -1,14 +1,16 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Tiresias.AdminTier;
+using Tiresias.Agent;
 using Tiresias.App.Logic;
 using Tiresias.App.Views;
 
 namespace Tiresias.App;
 
 /// <summary>
-/// Starts this app again elevated, <c>Tiresias.exe --admin-tier install|remove|release-decoys</c>, through the UAC
-/// prompt, and reads back what it did. Program handles that command before any window opens.
+/// Starts the verified NativeAOT admin-tier helper (<c>tiresias-admin-helper.exe --admin-tier ...</c>)
+/// elevated through the UAC prompt, holding locked directory and image handles across the launch so
+/// nothing in the per-user folder can be swapped in between.
 /// </summary>
 static class AdminTierElevation
 {
@@ -36,7 +38,8 @@ static class AdminTierElevation
     {
         try
         {
-            var start = new ProcessStartInfo(Environment.ProcessPath!, [Argument, verb])
+            using var executable = RecoveryHelperImage.OpenAdminHelper();
+            var start = new ProcessStartInfo(executable.Path, [Argument, verb])
             {
                 UseShellExecute = true,
                 Verb = "runas",
@@ -53,6 +56,10 @@ static class AdminTierElevation
             if (!process.WaitForExit(wait))
                 return AdminSetupResult.Failed;
             return Enum.IsDefined((AdminSetupResult)process.ExitCode) ? (AdminSetupResult)process.ExitCode : AdminSetupResult.Failed;
+        }
+        catch (InvalidOperationException)
+        {
+            return AdminSetupResult.FilesMissing;
         }
         catch (Win32Exception e)
         {

@@ -19,6 +19,7 @@ sealed class RavenClients(RavenHandlerFactory handlers) : IDisposable
     readonly Lock gate = new();
     readonly Dictionary<(string LeaseId, string SecretSlug), (X509Certificate2 Certificate, HttpMessageInvoker Client)> clients = [];
     readonly Dictionary<string, CancellationTokenSource> leases = [];
+    readonly HashSet<string> ended = [];
 
     /// <summary>Recognizes the outer PKCS#12 structure without importing a key into the OS key store.</summary>
     internal static bool IsCertificate(ReadOnlySpan<byte> value)
@@ -51,6 +52,8 @@ sealed class RavenClients(RavenHandlerFactory handlers) : IDisposable
     {
         lock (gate)
         {
+            if (ended.Contains(leaseId))
+                return new CancellationToken(canceled: true);
             if (!leases.TryGetValue(leaseId, out var ending))
                 leases[leaseId] = ending = new();
             return ending.Token;
@@ -58,10 +61,12 @@ sealed class RavenClients(RavenHandlerFactory handlers) : IDisposable
     }
 
     /// <param name="takePfx">The secret, a base64 passwordless PFX; called only when there is no client for the lease yet.</param>
-    public HttpMessageInvoker For(string leaseId, string secretSlug, Func<string> takePfx)
+    public HttpMessageInvoker For(string leaseId, string secretSlug, Func<string> takePfx, CancellationToken leaseEnding = default)
     {
         lock (gate)
         {
+            if (leaseEnding.IsCancellationRequested || ended.Contains(leaseId))
+                throw new OperationCanceledException("The lease has ended.");
             if (clients.TryGetValue((leaseId, secretSlug), out var known))
                 return known.Client;
 
@@ -85,6 +90,9 @@ sealed class RavenClients(RavenHandlerFactory handlers) : IDisposable
     {
         lock (gate)
         {
+            if (ended.Count > 1024)
+                ended.Clear();
+            ended.Add(leaseId);
             if (leases.Remove(leaseId, out var ending))
             {
                 ending.Cancel();

@@ -42,6 +42,7 @@ public partial class ConsentWindow : Window
 {
     readonly TaskCompletionSource<ConsentChoice> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly DispatcherTimer settle = new() { Interval = TimeSpan.FromMilliseconds(500) };
     readonly DateTimeOffset deadline;
     readonly string? program;
 
@@ -49,20 +50,20 @@ public partial class ConsentWindow : Window
     {
         InitializeComponent();
         deadline = DateTimeOffset.Now + timeout;
-        Heading.Text = view.Heading;
+        Heading.Text = SanitizeDisplay(view.Heading);
         if (view.Command is { Length: > 0 } command)
         {
-            Command.Text = command;
+            Command.Text = SanitizeDisplay(command, 2048);
             CommandPanel.Visibility = Visibility.Visible;
         }
         ProgramLabel.Text = Text.Get("Consent_ProgramLabel");
-        ProgramName.Text = view.Program is null ? Text.Get("Consent_ProgramUnknown") : Path.GetFileName(view.Program);
-        ProgramFolder.Text = view.Program is null ? "" : Path.GetDirectoryName(view.Program) ?? "";
+        ProgramName.Text = view.Program is null ? Text.Get("Consent_ProgramUnknown") : SanitizeDisplay(Path.GetFileName(view.Program));
+        ProgramFolder.Text = view.Program is null ? "" : SanitizeDisplay(Path.GetDirectoryName(view.Program) ?? "");
         ProgramFolder.Visibility = ProgramFolder.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         program = view.Program;
         OpenFolderLine.Visibility = File.Exists(view.Program) ? Visibility.Visible : Visibility.Collapsed;
-        ListLabel.Text = view.ListLabel;
-        Items.ItemsSource = view.Items.Count > 0 ? view.Items : [Text.Get("Consent_NoKeys")];
+        ListLabel.Text = SanitizeDisplay(view.ListLabel);
+        Items.ItemsSource = view.Items.Count > 0 ? view.Items.Select(item => SanitizeDisplay(item)).ToArray() : [Text.Get("Consent_NoKeys")];
         Items.Visibility = view.Unlock ? Visibility.Collapsed : Visibility.Visible;
         if (view.Unlock)
         {
@@ -73,10 +74,41 @@ public partial class ConsentWindow : Window
         AllowSession.Visibility = view.AllowSession ? Visibility.Visible : Visibility.Collapsed;
         ReportIncident.Visibility = view.CanReportIncident ? Visibility.Visible : Visibility.Collapsed;
         (view.AllowSession ? AllowSession : AllowOnce).Style = (Style)FindResource("LeadChoice");
+        // Brief settling delay on Allow buttons so a queued or fast-replacing dialog cannot hijack a click.
+        AllowOnce.IsEnabled = false;
+        AllowSession.IsEnabled = false;
+        settle.Tick += (_, _) =>
+        {
+            settle.Stop();
+            AllowOnce.IsEnabled = true;
+            AllowSession.IsEnabled = true;
+        };
+        settle.Start();
         tick.Tick += (_, _) => UpdateCountdown();
         UpdateCountdown();
         tick.Start();
     }
+
+    /// <summary>Strips control characters and Unicode Bidi overrides/isolates from untrusted display text.</summary>
+    internal static string SanitizeDisplay(string text, int maxLength = 512)
+    {
+        var sb = new System.Text.StringBuilder(Math.Min(text.Length, maxLength));
+        foreach (var ch in text)
+        {
+            if (sb.Length >= maxLength)
+                break;
+            if (char.IsControl(ch) || IsBidiControl(ch))
+            {
+                if (ch is '\r' or '\n' or '\t')
+                    sb.Append(' ');
+                continue;
+            }
+            sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    static bool IsBidiControl(char ch) => ch is (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') or '\u200E' or '\u200F' or '\u061C';
 
     /// <summary>Shows the dialog and completes with the answer; Deny when <paramref name="ct"/> is cancelled first.</summary>
     public static Task<ConsentChoice> AskAsync(ConsentView view, TimeSpan timeout, int waiting, CancellationToken ct)
@@ -95,8 +127,8 @@ public partial class ConsentWindow : Window
     /// <summary>Explorer on the program's folder with the file selected, to look at it before answering.</summary>
     void OnOpenFolder(object sender, RoutedEventArgs e)
     {
-        if (File.Exists(program))
-            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { $"/select,{program}" }, UseShellExecute = false });
+        if (program is not null)
+            Desktop.Reveal(program);
     }
 
     void UpdateCountdown()
@@ -114,6 +146,7 @@ public partial class ConsentWindow : Window
     {
         if (!answer.TrySetResult(result))
             return;
+        settle.Stop();
         tick.Stop();
         Close();
     }
@@ -129,6 +162,7 @@ public partial class ConsentWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         answer.TrySetResult(ConsentChoice.Deny);
+        settle.Stop();
         tick.Stop();
         base.OnClosing(e);
     }

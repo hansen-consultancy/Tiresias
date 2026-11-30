@@ -126,6 +126,8 @@ static class Terminal
 
     public static bool Confirm(string question)
     {
+        if (Console.IsInputRedirected || Console.IsOutputRedirected)
+            return false;
         Console.Write($"{question} [y/N] ");
         return Console.ReadLine()?.Trim().Equals("y", StringComparison.OrdinalIgnoreCase) == true;
     }

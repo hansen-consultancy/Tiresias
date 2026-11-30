@@ -155,7 +155,7 @@ sealed class DecoyWatch : IDisposable
         if (!repeatedReads.ShouldReport(hit))
             return;
         var own = named?.ProcessId == Environment.ProcessId ? "Tiresias" : null;
-        Touched?.Invoke(new(hit, Parents(named?.ProcessId, named?.Started), own ?? DecoyReads.RoutineOpener(opened.ImagePath, routine)));
+        Touched?.Invoke(new(hit, Parents(named?.ProcessId, named?.Started), own ?? DecoyReads.RoutineOpener(opened.ImagePath, routine, RecoveryHelperImage.IsTrustedOwnBinary)));
     }
 
     /// <param name="started">When the process was known to start: a pid reused since gets no parents rather than someone else's.</param>

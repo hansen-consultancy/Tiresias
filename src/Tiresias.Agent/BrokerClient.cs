@@ -25,7 +25,7 @@ public sealed record BrokerResponse(HttpStatusCode Status, JsonElement? Body)
 /// </summary>
 public sealed class BrokerClient(BrokerPin broker, string deviceId, Key deviceKey) : IDisposable
 {
-    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(30) };
 
     /// <summary>A client for <paramref name="broker"/> signing as this device, with the selected tenant's settings.</summary>
     public static BrokerClient For(BrokerPin broker) => new(broker, KeyringStore.Settings.DeviceId, KeyringStore.LoadOrCreateDeviceKey());

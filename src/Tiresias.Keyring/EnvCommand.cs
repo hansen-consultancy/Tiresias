@@ -522,7 +522,16 @@ static class EnvCommand
         try
         {
             using var child = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {program}.");
-            await child.WaitForExitAsync();
+            ConsoleCancelEventHandler ignoreCancel = (_, e) => e.Cancel = true;
+            Console.CancelKeyPress += ignoreCancel;
+            try
+            {
+                await child.WaitForExitAsync();
+            }
+            finally
+            {
+                Console.CancelKeyPress -= ignoreCancel;
+            }
             return child.ExitCode;
         }
         catch (Win32Exception)

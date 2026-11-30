@@ -94,7 +94,10 @@ public static class UserSecretsFiles
             ?? throw new InvalidOperationException("No recovery key yet, so the file can't be sealed. Create it first (first-run wizard, or tir recovery init).");
         var text = UserSecretsVault.Seal(folder.Id, loaded.Version + 1, document, [hello, recovery]);
         System.IO.Directory.CreateDirectory(folder.Directory);
-        var temp = folder.FilePath + ".tiresias.tmp";
+        if (new DirectoryInfo(folder.Directory).Attributes.HasFlag(FileAttributes.ReparsePoint)
+            || (File.Exists(folder.FilePath) && File.GetAttributes(folder.FilePath).HasFlag(FileAttributes.ReparsePoint)))
+            throw new IOException("Refusing to write user secrets through a reparse point.");
+        var temp = folder.FilePath + $".{Guid.NewGuid():N}.tmp";
         File.WriteAllText(temp, text);
         File.Move(temp, folder.FilePath, overwrite: true);
     }
@@ -105,7 +108,10 @@ public static class UserSecretsFiles
     /// </summary>
     public static void StoreInClear(UserSecretsFolder folder, JsonObject document)
     {
-        var temp = folder.FilePath + ".tiresias.tmp";
+        if (new DirectoryInfo(folder.Directory).Attributes.HasFlag(FileAttributes.ReparsePoint)
+            || (File.Exists(folder.FilePath) && File.GetAttributes(folder.FilePath).HasFlag(FileAttributes.ReparsePoint)))
+            throw new IOException("Refusing to write user secrets through a reparse point.");
+        var temp = folder.FilePath + $".{Guid.NewGuid():N}.tmp";
         File.WriteAllText(temp, document.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
         File.Move(temp, folder.FilePath, overwrite: true);
     }

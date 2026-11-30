@@ -100,8 +100,9 @@ static class Program
     static async Task<TReply?> AskAsync<TRequest, TReply>(string ticket, string path, TRequest body, JsonTypeInfo<TRequest> requestType, JsonTypeInfo<TReply> replyType)
         where TReply : class
     {
-        // Consent waits for the user, so no short timeout.
-        using var http = new HttpClient { BaseAddress = new($"http://{DevcontainerWire.Host}:{DevcontainerWire.Port}"), Timeout = TimeSpan.FromMinutes(3) };
+        // Consent waits for the user, so no short timeout. Never honor HTTP_PROXY/ALL_PROXY or redirects for local host tickets.
+        using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false };
+        using var http = new HttpClient(handler) { BaseAddress = new($"http://{DevcontainerWire.Host}:{DevcontainerWire.Port}"), Timeout = TimeSpan.FromMinutes(3) };
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, requestType) };
         request.Headers.TryAddWithoutValidation("Authorization", $"{DevcontainerWire.Scheme} {ticket}");
         try

@@ -77,6 +77,7 @@ public sealed class BrokerState : IDisposable
     readonly Dictionary<string, LeasedKey> deks = [];
 
     Lease? lease;
+    CancellationTokenSource? leaseEnding;
     Key? leaseKey;
     string? leaseDevice;
     PublicKey? approvalKey;
@@ -138,6 +139,7 @@ public sealed class BrokerState : IDisposable
 
             var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
             lease = Lease.Begin(id, now, terms);
+            leaseEnding = new();
             if (marks is null)
                 RaiseHighWater(vault.Secrets);
             leaseKey = Key.Create(KeyAgreementAlgorithm.X25519);
@@ -403,7 +405,8 @@ public sealed class BrokerState : IDisposable
     /// </summary>
     public (AllowedRequest? Allowed, Refusal? Refusal) AuthorizeToken(string serviceSlug, string device, SignedApproval? signed) =>
         AuthorizeDeviceUse(serviceSlug, device, "TOKEN", AuditKind.Token,
-            s => s.Upstream.Host.Equals(GitHub.GitHubAppSecret.ApiHost, StringComparison.OrdinalIgnoreCase), "not-a-token-service", needsApproval: true, signed);
+            s => s.Upstream.Scheme == Uri.UriSchemeHttps && s.Upstream.Host.Equals(GitHub.GitHubAppSecret.ApiHost, StringComparison.OrdinalIgnoreCase),
+            "not-a-token-service", needsApproval: true, signed);
 
     /// <summary>
     /// Lets a device ask RavenDB who a service's certificate is (<c>/clearance</c>), with that
@@ -497,6 +500,21 @@ public sealed class BrokerState : IDisposable
     public (AllowedRequest? Allowed, Refusal? Refusal) Authorize(string? authorization, string serviceSlug, BrokeredRequest request, string? observedProcess = null) =>
         Authorize(authorization, serviceSlug, request, observedProcess, raven: false);
 
+    /// <summary>Fast pre-check before buffering a chunked body: whether the caller holds an active placeholder for this service.</summary>
+    internal bool HasAdmittedPlaceholder(string? authorization, string serviceSlug)
+    {
+        if (ParseBearer(authorization) is not { } token)
+            return false;
+        lock (gate)
+        {
+            var now = time.GetUtcNow();
+            if (CurrentLease(now) is not { } current)
+                return false;
+            var (placeholder, _) = placeholders.Resolve(token, current.Id);
+            return placeholder is not null && placeholder.Request.ServiceSlug == serviceSlug && vault.FindService(serviceSlug) is not null;
+        }
+    }
+
     internal (AllowedRequest? Allowed, Refusal? Refusal) Authorize(string? authorization, string serviceSlug, BrokeredRequest request, string? observedProcess, bool raven)
     {
         var token = ParseBearer(authorization);
@@ -537,7 +555,7 @@ public sealed class BrokerState : IDisposable
             if (Open(secret, key.Dek, vault) is not { } value)
                 return !PolicyBinding.Allows(vault, secret) ? Deny(403, "policy-not-approved") : Deny(500, "secret-unreadable");
 
-            return (new AllowedRequest(audit, record with { Kind = AuditKind.Allow }, service, grant, value, current.HardCapAt), null);
+            return (new AllowedRequest(audit, record with { Kind = AuditKind.Allow }, service, grant, value, current.HardCapAt, leaseEnding!.Token), null);
         }
 
         (AllowedRequest?, Refusal?) Deny(int status, string reason, string? elevationNeeded = null) =>
@@ -719,6 +737,9 @@ public sealed class BrokerState : IDisposable
         audit.Append(new(AuditKind.LeaseEnd, id, leaseDevice, Reason: reason));
         lease = null;
         leaseDevice = null;
+        var ending = leaseEnding;
+        leaseEnding = null;
+        ending?.Cancel();
         if (LeaseEnded is { } handlers)
             ThreadPool.QueueUserWorkItem(_ => handlers(id));
     }
@@ -765,8 +786,8 @@ public sealed class BrokerState : IDisposable
 
     static string PathOnly(string pathAndQuery)
     {
-        var query = pathAndQuery.IndexOf('?', StringComparison.Ordinal);
-        return query < 0 ? pathAndQuery : pathAndQuery[..query];
+        var cut = pathAndQuery.IndexOfAny(['?', '#']);
+        return cut < 0 ? pathAndQuery : pathAndQuery[..cut];
     }
 }
 
@@ -782,7 +803,7 @@ public sealed class AllowedRequest : IDisposable
     readonly byte[] secret;
     bool completed;
 
-    internal AllowedRequest(AuditLog audit, AuditRecord record, Service service, Grant grant, byte[] secret, DateTimeOffset leaseExpiresAt)
+    internal AllowedRequest(AuditLog audit, AuditRecord record, Service service, Grant grant, byte[] secret, DateTimeOffset leaseExpiresAt, CancellationToken leaseEnding = default)
     {
         this.audit = audit;
         this.record = record;
@@ -790,12 +811,14 @@ public sealed class AllowedRequest : IDisposable
         Service = service;
         Grant = grant;
         LeaseExpiresAt = leaseExpiresAt;
+        LeaseEnding = leaseEnding;
     }
 
     public Service Service { get; }
     public Grant Grant { get; }
     public string LeaseId => record.LeaseId!;
     public DateTimeOffset LeaseExpiresAt { get; }
+    public CancellationToken LeaseEnding { get; }
 
     /// <summary>
     /// The secret as text (the full <c>Authorization</c> header value for <c>/svc</c>, the provisioner
