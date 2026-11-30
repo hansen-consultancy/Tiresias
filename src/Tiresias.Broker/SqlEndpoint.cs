@@ -313,6 +313,8 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
         return version.Value is int stamped ? stamped : SqlSchema.Unversioned;
     }
 
+    static string OneLine(string value) => value.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
+
     public void Dispose() => gate.Dispose();
 
     /// <summary>What the server's audit (APP_NAME(), DDL trigger logs, sessions) shows for the broker's own connections.</summary>
@@ -335,13 +337,15 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
             await connection.OpenAsync(ct);
             // Before creating anything, so a database whose setup is too old fails here, not mid-lease.
             var schema = await SchemaVersionAsync(connection, ct);
+            // The instance comes from the request path and the database from the sealed connection string: one line each in the log.
+            var problem = OneLine(SqlSchema.Describe(schema, connection.Database));
             switch (SqlSchema.Assess(schema))
             {
                 case SqlSchemaStatus.Refused:
-                    logger.LogError("{Problem} No login issued for {Instance}", SqlSchema.Describe(schema, connection.Database), target.Instance);
+                    logger.LogError("{Problem} No login issued for {Instance}", problem, OneLine(target.Instance));
                     throw new SqlSchemaTooOldException(schema, connection.Database);
                 case SqlSchemaStatus.Outdated:
-                    logger.LogWarning("{Problem}", SqlSchema.Describe(schema, connection.Database));
+                    logger.LogWarning("{Problem}", problem);
                     break;
             }
             await using var command = new SqlCommand("tir.BeginLease", connection) { CommandType = CommandType.StoredProcedure };
