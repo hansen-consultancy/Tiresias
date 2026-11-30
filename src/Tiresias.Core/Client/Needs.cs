@@ -130,7 +130,7 @@ public static class NeedCatalog
         // Positions here say what the tool can reach of yours, not where a key sits: it holds none of
         // your secrets (E1); control is how you decide what it is given.
         new("untrusted-tool", "Run a tool whose plugins I don't fully trust",
-            ["untrusted", "plugin", "plugins", "extension", "extensions", "driver", "drivers", "sandbox", "isolate", "isolation"],
+            ["untrusted", "plugin", "plugins", "extension", "extensions", "driver", "drivers", "sandbox", "isolate", "isolation", "container", "mxc", "peribolos"],
             [
                 new("windows-sandbox", "Windows Sandbox",
                     "A throwaway VM: the tool sees only the folders you share for that run, read-only if you like, and everything resets when it closes, its settings and caches too.",
@@ -140,7 +140,7 @@ public static class NeedCatalog
                     new(Exposure.NothingToCopy, Control.Recorded), new FollowGuide("A Hyper-V VM"),
                     "What you shared with it once stays shared without asking again, and it needs its own updates."),
                 new("process-container", "A process container (Microsoft MXC)",
-                    "The tool runs at once, as a normal window, but reaches only the folders and network you grant it: not your profile, other drives or Credential Manager.",
+                    "The tool runs at once, as a normal window, but reaches only the folders and network you grant it: not your profile, other drives or Credential Manager. Peribolos launches it with a ready policy, LINQPad's among them, and marks each contained window.",
                     new(Exposure.NothingToCopy, Control.Recorded), new FollowGuide("A process container"),
                     "It still runs as you: whatever you grant, the tool's own saved connections included, it can read and decrypt, and an escape lands in your account."),
                 new("separate-account", "A separate Windows account",
