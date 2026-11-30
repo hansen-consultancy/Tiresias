@@ -503,7 +503,7 @@ public partial class App : Application
         var snapshot = await Task.Run(() => EnvironmentStore.ReadForDelivery(hello), ct);
         var endpoint = DevcontainerTickets.ForContainer(PlaceholderMinter.Endpoint);
         var (variables, missing, terms) = snapshot.SelectForCommand(devcontainer.Folder, request.Names, endpoint);
-        if (missing.Count > 0 && variables.Count == 0)
+        if (SealedVariables.Refuses(variables, missing))
             return new(false, Message: Text.Format("Environment_NotSealed", string.Join(", ", missing)));
         if (variables.Count == 0)
             return new(true, new Dictionary<string, string>(), Text.Get("Environment_NoneSealed"));
@@ -629,7 +629,7 @@ public partial class App : Application
         var snapshot = await Task.Run(() => EnvironmentStore.ReadForDelivery(hello), ct);
         var endpoint = PlaceholderMinter.Endpoint;
         var (variables, missing, terms) = snapshot.SelectForCommand(request.Directory, request.Names, endpoint);
-        if (missing.Count > 0 && variables.Count == 0)
+        if (SealedVariables.Refuses(variables, missing))
             return new(false, Text.Format("Environment_NotSealed", string.Join(", ", missing)));
         // tir said so, but the app reads the file itself before naming the folder in consent.
         var devcontainer = request.Devcontainer is { } folder && await Task.Run(() => DevcontainerFolders.AsksForTicket(folder), ct) ? folder : null;
