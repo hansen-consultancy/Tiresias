@@ -84,12 +84,8 @@ public sealed class AgentHost : IAsyncDisposable
     public AgentKeys Keys { get; } = new();
 
     /// <summary>Records the answer to a request for sealed environment variables in the activity log: the names, never a value.</summary>
-    public void RecordEnvironment(bool allowed, string program, IEnumerable<string> names, string? process) =>
-        activity.Append(EnvironmentRecord(allowed, program, names, process));
-
-    /// <summary>The activity record for an environment hand-over, for <c>tir</c> to write itself when the app isn't running.</summary>
-    public static AuditRecord EnvironmentRecord(bool allowed, string program, IEnumerable<string> names, string? process) =>
-        new(allowed ? AuditKind.Allow : AuditKind.Deny, Consumer: "environment", Service: program, Reason: string.Join(", ", names), Process: process);
+    public void RecordEnvironment(bool allowed, string program, IEnumerable<string> names, string? process, IReadOnlyList<string>? commandLine = null) =>
+        activity.Append(EnvironmentActivity.Record(allowed, program, names, process, commandLine));
 
     /// <summary>Records how a NuGet credential request for a mapped feed was answered: program, feed and variable, never the token.</summary>
     public void RecordNuGet(NuGetOutcome outcome, string program, int processId, string source, string variable) =>
