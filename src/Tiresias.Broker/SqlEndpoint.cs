@@ -30,6 +30,7 @@ public enum SqlSignatures
     /// <summary>The database's setup predates the check (version 2 or older).</summary>
     Unknown,
 
+    /// <summary>Every signed procedure still carries the setup certificate's signature.</summary>
     Intact,
 
     /// <summary>A signed procedure lost its signature, e.g. to a CREATE OR ALTER since setup.</summary>

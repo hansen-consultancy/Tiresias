@@ -23,6 +23,9 @@ public static class SqlSchema
     /// <summary>The first version whose <c>tir.EndLease</c> takes a <c>@Reason</c> and keeps the lease log.</summary>
     const int LeaseLog = 3;
 
+    /// <summary>The broker's reasons (<c>BrokerState.EndLease</c>, <c>LeaseEnd</c> names) for a lease cut short.</summary>
+    static readonly string[] Kills = ["revoked", "device-revoked", "superseded"];
+
     /// <summary>
     /// The <c>@Reason</c> to pass to <c>tir.EndLease</c> for why the broker ended a lease, or
     /// <c>null</c> when the database predates the parameter. A lease the user or an administrator
@@ -33,9 +36,6 @@ public static class SqlSchema
         schemaVersion < LeaseLog ? null
         : Kills.Contains(brokerReason, StringComparer.OrdinalIgnoreCase) ? "killed"
         : "ended";
-
-    /// <summary>The broker's reasons (<c>BrokerState.EndLease</c>, <c>LeaseEnd</c> names) for a lease cut short.</summary>
-    static readonly string[] Kills = ["revoked", "device-revoked", "superseded"];
 
     public static SqlSchemaStatus Assess(int version) =>
         version < Required ? SqlSchemaStatus.Refused

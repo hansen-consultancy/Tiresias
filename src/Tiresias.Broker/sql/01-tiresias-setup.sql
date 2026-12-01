@@ -176,6 +176,9 @@ GO
 -- A login name is live at most once; the log keeps any number of ended rows for it.
 IF INDEXPROPERTY(OBJECT_ID(N'tir.Lease'), N'UX_tir_Lease_Live', 'IndexID') IS NULL
     CREATE UNIQUE INDEX UX_tir_Lease_Live ON tir.Lease (LoginName) WHERE EndedAt IS NULL;
+-- tir.DropExpired's purge finds old ended rows without scanning the whole log.
+IF INDEXPROPERTY(OBJECT_ID(N'tir.Lease'), N'IX_tir_Lease_Ended', 'IndexID') IS NULL
+    CREATE INDEX IX_tir_Lease_Ended ON tir.Lease (EndedAt) WHERE EndedAt IS NOT NULL;
 GO
 -- The signing certificate. Its private key (password protected) signs the procedures below; its
 -- public key, copied to master in step 3, is what the server rights are attached to.

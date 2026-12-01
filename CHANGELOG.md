@@ -21,7 +21,8 @@ its section below.
 
 - **SQL Server keeps a lease log.** The database keeps a row for every temporary login after its
   lease ends: when, why (ended, killed by a revoke or another device, expired, or dropped by hand)
-  and how many open sessions were killed. Ended rows are purged after 90 days.
+  and how many open sessions were killed. The cleanup job purges ended rows after 90 days; on Express, which has no
+  SQL Agent, they stay until you schedule `tir.DropExpired` yourself.
   [The lease log](docs/databases.md#the-lease-log)
 - **The cleanup job runs every 15 minutes (was 5), and you can change it.** Pass `CleanupMinutes` and
   `RetainDays` to `02-tiresias-cleanup-job.sql`; the app's setup uses 15 and 90.

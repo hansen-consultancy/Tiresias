@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -76,7 +77,7 @@ public static class SqlServerSetup
             await RunScriptAsync(connection, "01-tiresias-setup.sql", variables, ct);
             // An upgrade marks the logins it can't carry forward expired; retire them now, as the script's upgrade steps do.
             progress.Report($"Dropping expired temporary logins in {plan.Database}");
-            await ExecuteAsync(connection, $"EXEC {Bracket(plan.Database)}.tir.DropExpired @RetainDays = {variables["RetainDays"]};", ct);
+            await ExecuteAsync(connection, $"EXEC {Bracket(plan.Database)}.tir.DropExpired @RetainDays = {plan.LeaseRetentionDays.ToString(CultureInfo.InvariantCulture)};", ct);
 
             if (state.HasAgent)
             {

@@ -133,15 +133,28 @@ BEGIN
     END;
 END;
 GO
+-- Runs a procedure's own definition again as ALTER, which drops its signature. Its CREATE is found
+-- as the last one before "PROCEDURE <name>", however SQL Server rendered it (CREATE OR ALTER is
+-- stored with spaces in place of OR ALTER), so the header comment before it can't match.
+CREATE OR ALTER PROCEDURE dbo.Recreate @Name nvarchar(256) AS
+BEGIN
+    DECLARE @Body nvarchar(max) = OBJECT_DEFINITION(OBJECT_ID(@Name));
+    DECLARE @Procedure int = CHARINDEX(N'PROCEDURE ' + @Name, @Body);
+    DECLARE @Found int = CASE WHEN @Procedure > 1 THEN CHARINDEX(N'ETAERC', REVERSE(LEFT(@Body, @Procedure - 1))) ELSE 0 END;
+    IF @Found = 0
+        THROW 50124, 'The procedure''s definition has no CREATE ... PROCEDURE to rewrite.', 1;
+    DECLARE @Create int = @Procedure - @Found - 5;
+    SET @Body = STUFF(@Body, @Create, @Procedure - @Create, N'ALTER ');
+    EXEC (@Body);
+END;
+GO
 EXEC dbo.ExpectSignatures 'intact', 50120;
-DECLARE @Body nvarchar(max) = REPLACE(OBJECT_DEFINITION(OBJECT_ID(N'tir.DropLogins')), N'CREATE   PROCEDURE', N'ALTER PROCEDURE');
-EXEC (@Body);
+EXEC dbo.Recreate N'tir.DropLogins';
 EXEC dbo.ExpectSignatures 'missing', 50121;
 GO
 :r 01-tiresias-setup.sql
 EXEC dbo.ExpectSignatures 'intact', 50122;
-DECLARE @Body nvarchar(max) = REPLACE(OBJECT_DEFINITION(OBJECT_ID(N'tir.SchemaVersion')), N'CREATE   PROCEDURE', N'ALTER PROCEDURE');
-EXEC (@Body);
+EXEC dbo.Recreate N'tir.SchemaVersion';
 EXEC dbo.ExpectSignatures 'missing', 50123;
 GO
 :r 01-tiresias-setup.sql
