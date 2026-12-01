@@ -31,6 +31,14 @@ its section below.
 - **Advice for SQL Server Audit.** How to record lease logins and changes to the `tir` procedures,
   and filter them. [Auditing](docs/databases.md#auditing-with-sql-server-audit)
 
+## [0.7.1] - 2026-12-01
+
+### Fixed
+
+- **The admin tier sets up again.** In 0.7.0, **Set up** showed the administrator prompt and then
+  did nothing: the elevated helper couldn't read its own signature, so it refused to install.
+  Run **Set up** again after updating; the service you had keeps its state.
+
 ## [0.7.0] - 2026-12-01
 
 ### Upgrade
@@ -774,7 +782,8 @@ were published as 0.2.0 and are unchanged.
   - `Tiresias.Core` is the vault, the trust chain, grants, leases and the audit log.
   - `Tiresias.Protocol` holds the wire formats.
 
-[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.0...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.1...HEAD
+[0.7.1]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.0...app-v0.7.1
 [0.7.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.6.0...app-v0.7.0
 [0.6.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.5.0...app-v0.6.0
 [0.5.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.4.1...app-v0.5.0
