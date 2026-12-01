@@ -8,7 +8,7 @@ its section below.
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-11-30
+## [0.7.0] - 2026-12-01
 
 ### Upgrade
 
