@@ -8,6 +8,8 @@ its section below.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
 ### Upgrade
 
 - **SQL Server: set each database up again (schema version 2).** For a database the app set up,
@@ -749,7 +751,8 @@ were published as 0.2.0 and are unchanged.
   - `Tiresias.Core` is the vault, the trust chain, grants, leases and the audit log.
   - `Tiresias.Protocol` holds the wire formats.
 
-[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.6.0...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.0...HEAD
+[0.7.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.6.0...app-v0.7.0
 [0.6.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.5.0...app-v0.6.0
 [0.5.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.4.1...app-v0.5.0
 [0.4.1]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.4.0...app-v0.4.1
