@@ -76,6 +76,7 @@ public class VaultFileTests
     {
         var reader = new SecurityIdentifier("S-1-5-80-1234-5678-1234-5678-1234");
         var folder = new DirectoryInfo(dir);
+        Canonicalize(folder);
         var folderAcl = folder.GetAccessControl();
         folderAcl.AddAccessRule(new FileSystemAccessRule(reader, FileSystemRights.Read,
             InheritanceFlags.ObjectInherit | InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
@@ -94,5 +95,26 @@ public class VaultFileTests
         Assert.That(Rights(adjacent), Is.Empty);
         BrokerVaultAccess.Set(vault.FullName, reader, grant: false);
         Assert.That(Rights(vault), Is.Empty);
+
+        // Some sandbox tools stamp their own entries onto new %TEMP% folders after an inherited one,
+        // which .NET refuses to edit. Put them back in Windows' order: explicit deny, explicit allow,
+        // then inherited as they were.
+        static void Canonicalize(DirectoryInfo folder)
+        {
+            var acl = folder.GetAccessControl();
+            if (acl.AreAccessRulesCanonical)
+                return;
+            var raw = new RawSecurityDescriptor(acl.GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+            var current = raw.DiscretionaryAcl!;
+            var ordered = current.Cast<GenericAce>()
+                .OrderBy(ace => ace.IsInherited ? 2 : ace is QualifiedAce { AceQualifier: AceQualifier.AccessDenied } ? 0 : 1)
+                .ToList();
+            var dacl = new RawAcl(current.Revision, ordered.Count);
+            for (var i = 0; i < ordered.Count; i++)
+                dacl.InsertAce(i, ordered[i]);
+            raw.DiscretionaryAcl = dacl;
+            acl.SetSecurityDescriptorSddlForm(raw.GetSddlForm(AccessControlSections.Access), AccessControlSections.Access);
+            folder.SetAccessControl(acl);
+        }
     }
 }
