@@ -8,6 +8,12 @@ its section below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The admin tier sets up again.** In 0.7.0, **Set up** showed the administrator prompt and then
+  did nothing: the elevated helper couldn't read its own signature, so it refused to install.
+  Run **Set up** again after updating; the service you had keeps its state.
+
 ## [0.7.0] - 2026-12-01
 
 ### Upgrade

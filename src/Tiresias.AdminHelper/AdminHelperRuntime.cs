@@ -266,7 +266,9 @@ namespace Tiresias.Agent
         struct WinTrustFileInfo { public uint StructSize; public nint FilePath, File, KnownSubject; }
 
         [StructLayout(LayoutKind.Sequential)]
-        struct SignatureSettings { public uint Size, Index, Flags, SecondarySignatures; public nint CryptoPolicy; }
+        // WINTRUST_SIGNATURE_SETTINGS. Without dwVerifiedSigIndex the struct is too short, and WinVerifyTrust
+        // succeeds with no signer to read: a signed helper then refused its own signature (0.7.0).
+        struct SignatureSettings { public uint Size, Index, Flags, SecondarySignatures, VerifiedIndex; public nint CryptoPolicy; }
 
         [StructLayout(LayoutKind.Sequential)]
         struct WinTrustData

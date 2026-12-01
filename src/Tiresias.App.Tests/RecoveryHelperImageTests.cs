@@ -132,5 +132,14 @@ public class RecoveryHelperImageTests
             using var helper = RecoveryHelperImage.OpenAdminHelperForClient(Path.Combine(directory!, name));
             Assert.That(helper.Path, Is.EqualTo(Path.Combine(directory!, RecoveryHelperImage.AdminHelperName)));
         }
+
+        // The helper verifies itself too before an install copies anything; a build that can't run here
+        // (Arm64 on an x64 runner) is left to the x64 one, which runs the same code.
+        var path = Path.Combine(directory!, RecoveryHelperImage.AdminHelperName);
+        if (RecoveryHelperImage.ReadMetadata(path, "").Machine != (System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? Machine.Arm64 : Machine.Amd64))
+            return;
+        using var self = System.Diagnostics.Process.Start(path, "--admin-tier verify-self")!;
+        Assert.That(self.WaitForExit(30_000), Is.True);
+        Assert.That(self.ExitCode, Is.Zero, "the signed admin helper refuses its own signature");
     }
 }
