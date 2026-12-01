@@ -25,6 +25,10 @@ internal static partial class Program
                     return (int)ReviewIncidents(through);
                 case ["--admin-tier", "unblock-program", var program]:
                     return (int)UnblockProgram(program);
+                // Needs no elevation and changes nothing: the release pipeline checks that a signed helper
+                // verifies its own signature, as install does before copying anything.
+                case ["--admin-tier", "verify-self"]:
+                    return (int)(RecoveryHelperImage.CurrentProcessSigner is null ? AdminSetupResult.Failed : AdminSetupResult.Done);
                 default:
                     return (int)AdminSetupResult.Usage;
             }
