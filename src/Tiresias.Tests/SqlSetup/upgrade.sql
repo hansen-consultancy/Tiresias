@@ -13,12 +13,12 @@ CREATE TABLE orders.Items (Id int PRIMARY KEY);
 GO
 :r previous-setup.sql
 
--- What the broker meets in a database the previous release set up: no version procedure
--- (error 2812, which it reads as unversioned), and a lease in flight.
-DECLARE @Error int = 0;
+-- What the broker meets in a database the previous release set up: the version it reports, or no
+-- version procedure (error 2812, which it reads as version 1), and a lease in flight.
+DECLARE @Error int = 0, @PreviousVersion int;
 EXECUTE AS LOGIN = 'tiresias_provisioner';
 BEGIN TRY
-    EXEC sp_executesql N'DECLARE @Version int; EXEC tir.SchemaVersion @Version OUTPUT;';
+    EXEC sp_executesql N'EXEC tir.SchemaVersion @Version OUTPUT;', N'@Version int OUTPUT', @Version = @PreviousVersion OUTPUT;
 END TRY
 BEGIN CATCH
     SET @Error = ERROR_NUMBER();
@@ -26,8 +26,12 @@ END CATCH;
 DECLARE @Login sysname, @Password nvarchar(128), @End datetime2 = DATEADD(hour, 1, SYSUTCDATETIME());
 EXEC tir.BeginLease '33445566', 'write', @End, @Login OUTPUT, @Password OUTPUT;
 REVERT;
-IF @Error <> 2812
-    THROW 50200, 'The previous release''s setup must have no tir.SchemaVersion for the provisioner.', 1;
+IF @Error = 2812
+    SET @PreviousVersion = 1;
+ELSE IF @Error <> 0 OR @PreviousVersion IS NULL
+    THROW 50200, 'The previous release''s tir.SchemaVersion must answer the provisioner.', 1;
+IF @PreviousVersion > $(CurrentVersion)
+    THROW 50205, 'The previous release''s setup must not be newer than the current one.', 1;
 GO
 :r 01-tiresias-setup.sql
 
