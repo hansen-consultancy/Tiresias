@@ -12,12 +12,13 @@ public class SqlSchemaTests
     public void The_shipped_script_stamps_the_version_the_broker_calls_current_as_its_last_step()
     {
         var script = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "01-tiresias-setup.sql"));
-        var stamp = Regex.Match(script, @"CREATE OR ALTER PROCEDURE tir\.SchemaVersion\s+@Version int OUTPUT\s+AS\s+SET @Version = (\d+);");
+        var stamp = Regex.Match(script, @"CREATE OR ALTER PROCEDURE tir\.SchemaVersion\s+@Version\s+int\s+OUTPUT,[^\n]*\n\s*@Signatures[^\n]*OUTPUT\s+AS\s+BEGIN\s+SET NOCOUNT ON;\s+SET @Version = (\d+);[\s\S]*?\nEND;\r?\nGO\r?\n");
 
         Assert.That(stamp.Success);
         Assert.That(int.Parse(stamp.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), Is.EqualTo(SqlSchema.Current));
         var after = script[(stamp.Index + stamp.Length)..];
-        Assert.That(Regex.IsMatch(after, @"\b(CREATE|ALTER|DROP|EXEC|INSERT|UPDATE|DELETE)\s"), Is.False, "only the grant and the commit may follow the stamp");
+        Assert.That(Regex.IsMatch(after, @"\b(CREATE|ALTER|DROP|EXEC|INSERT|UPDATE|DELETE)\s"), Is.False, "only its signature, the grant and the commit may follow the stamp");
+        Assert.That(after, Does.Contain("ADD SIGNATURE TO tir.SchemaVersion BY CERTIFICATE tiresias_signing"));
         Assert.That(after, Does.Contain("GRANT EXECUTE ON OBJECT::tir.SchemaVersion TO tiresias_provisioner;"));
     }
 
@@ -85,6 +86,104 @@ public class SqlSchemaTests
         var body = status switch { 503 => """{"reason":"no-lease"}""", 502 => """{"reason":"sql-error","number":18456}""", _ => """{"version":"two"}""" };
         var check = Check(status is { } s ? Answer(s, body) : null);
         Assert.That((check.Status, check.Detail), Is.EqualTo((DoctorStatus.Ok, detail)));
+    }
+
+    [TestCase("revoked")]
+    [TestCase("Revoked")]
+    [TestCase("device-revoked")]
+    [TestCase("superseded")]
+    [TestCase("HardCap")]
+    [TestCase("HeartbeatLost")]
+    [TestCase("shutdown")]
+    [TestCase("something-new")]
+    public void A_database_before_the_lease_log_gets_no_reason(string brokerReason)
+    {
+        Assert.That(SqlSchema.EndReason(2, brokerReason), Is.Null);
+        Assert.That(SqlSchema.EndReason(SqlSchema.Unversioned, brokerReason), Is.Null);
+    }
+
+    [TestCase("revoked", "killed")]
+    [TestCase("Revoked", "killed")]
+    [TestCase("REVOKED", "killed")]
+    [TestCase("device-revoked", "killed")]
+    [TestCase("superseded", "killed")]
+    [TestCase("HardCap", "ended")]
+    [TestCase("HeartbeatLost", "ended")]
+    [TestCase("shutdown", "ended")]
+    [TestCase("something-new", "ended")]
+    [TestCase("", "ended")]
+    public void A_lease_cut_short_is_killed_and_any_other_end_is_ended(string brokerReason, string expected)
+    {
+        Assert.That(SqlSchema.EndReason(3, brokerReason), Is.EqualTo(expected));
+        Assert.That(SqlSchema.EndReason(SqlSchema.Current + 1, brokerReason), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void The_lease_ends_of_the_broker_map_to_the_reasons_the_database_accepts() =>
+        Assert.That(Enum.GetNames<Tiresias.Leases.LeaseEnd>().Select(n => SqlSchema.EndReason(SqlSchema.Current, n)),
+            Is.All.AnyOf("ended", "killed"));
+
+    [Test]
+    public void A_version_2_answer_without_signatures_still_parses() =>
+        Assert.That(DoctorSqlSchema.FromBroker(Encoding.UTF8.GetBytes("""{"version":2,"required":1,"recommended":2}""")),
+            Is.EqualTo(new DoctorSqlSchema(2, 1, 2)));
+
+    [TestCase("""{"version":3,"required":1,"recommended":3,"signatures":"intact"}""", "intact")]
+    [TestCase("""{"version":3,"required":1,"recommended":3,"signatures":"missing"}""", "missing")]
+    [TestCase("""{"version":2,"required":1,"recommended":3,"signatures":null}""", null)]
+    [TestCase("""{"version":3,"required":1,"recommended":3,"signatures":7}""", null)]
+    public void A_version_3_answer_carries_its_signatures(string body, string? signatures) =>
+        Assert.That(DoctorSqlSchema.FromBroker(Encoding.UTF8.GetBytes(body))!.Signatures, Is.EqualTo(signatures));
+
+    static DoctorCheck[] Checks(string body) => Doctor.SqlSchema([(AppDb, Answer(200, body))]).ToArray();
+
+    [Test]
+    public void Doctor_is_ok_with_intact_signatures()
+    {
+        var checks = Checks("""{"version":3,"required":1,"recommended":3,"signatures":"intact"}""");
+        Assert.That(checks.Select(c => (c.Name, c.Status)),
+            Is.EqualTo(new[] { ("SQL setup for appdb", DoctorStatus.Ok), ("SQL signatures for appdb", DoctorStatus.Ok) }));
+        Assert.That(checks[1].Fix, Is.Null);
+        Assert.That(checks[1].IsFinding, Is.False);
+    }
+
+    [TestCase("missing")]
+    [TestCase("mismatch")]
+    public void Doctor_fails_a_broken_signature_with_the_upgrade_instruction(string signatures)
+    {
+        var checks = Checks($$"""{"version":3,"required":1,"recommended":3,"signatures":"{{signatures}}"}""");
+        Assert.That(checks[0].Status, Is.EqualTo(DoctorStatus.Ok));
+        var check = checks[1];
+        Assert.That((check.Name, check.Status), Is.EqualTo(("SQL signatures for appdb", DoctorStatus.Fail)));
+        Assert.That(check.Fix, Is.EqualTo(new UpgradeSqlSetup("appdb", "sql.example.com", "AppDb")));
+        Assert.That(check.IsFinding);
+    }
+
+    [Test]
+    public void Doctor_warns_on_a_signature_status_it_does_not_know()
+    {
+        var check = Checks("""{"version":3,"required":1,"recommended":3,"signatures":"sideways"}""")[1];
+        Assert.That(check.Status, Is.EqualTo(DoctorStatus.Warn));
+        Assert.That(check.Detail, Does.Contain("sideways"));
+    }
+
+    [TestCase("""{"version":2,"required":1,"recommended":2}""")]
+    [TestCase("""{"version":2,"required":1,"recommended":3,"signatures":null}""")]
+    public void Doctor_adds_no_signature_line_without_a_signature_check(string body) =>
+        Assert.That(Checks(body).Select(c => c.Name), Is.EqualTo(new[] { "SQL setup for appdb" }));
+
+    [Test]
+    public void Doctor_adds_no_signature_line_when_it_skipped_the_setup()
+    {
+        var checks = Doctor.SqlSchema([(AppDb, Answer(502, """{"reason":"sql-error","number":18456,"signatures":"missing"}"""))]).ToArray();
+        Assert.That(checks.Select(c => c.Name), Is.EqualTo(new[] { "SQL setup for appdb" }));
+    }
+
+    [Test]
+    public void Doctor_reports_an_outdated_version_and_broken_signatures_as_two_findings()
+    {
+        var checks = Checks("""{"version":3,"required":1,"recommended":4,"signatures":"missing"}""");
+        Assert.That(checks.Select(c => c.Status), Is.EqualTo(new[] { DoctorStatus.Warn, DoctorStatus.Fail }));
     }
 
     static string RepoRoot()

@@ -11,9 +11,13 @@
             -v Database="AppDb" ProvisionerPassword="<random>" SigningCertPassword="<random>"
 
     What it builds:
-      - tir.Lease: one row per temporary login, with its expiry.
+      - tir.Lease: one row per temporary login, with its expiry, kept after the login is dropped as
+        the lease log: when it ended (EndedAt), why (EndReason: ended, killed, expired or missing)
+        and how many open sessions were killed (SessionsKilled). tir.DropExpired purges ended rows
+        after its @RetainDays (90 by default, 0 keeps them).
       - Roles tir_read and tir_write with data access on application schemas. No DDL.
-      - tir.BeginLease / tir.EndLease / tir.DropLogins, signed with the certificate tiresias_signing.
+      - tir.BeginLease / tir.EndLease / tir.DropLogins / tir.SchemaVersion, signed with the
+        certificate tiresias_signing.
         The certificate's copy in master backs the login tiresias_signer, which alone holds
         ALTER ANY LOGIN, ALTER ANY CONNECTION and VIEW SERVER STATE. Module signing gives those
         rights to the procedures (including their dynamic SQL) and to nobody who calls anything else;
@@ -21,7 +25,10 @@
       - The login tiresias_provisioner, whose only permission is EXECUTE on tir.BeginLease,
         tir.EndLease and tir.SchemaVersion. That is the credential the broker's vault holds for this instance.
       - tir.SchemaVersion, stamped last. The broker reads it before each new login: below the
-        recommended version it warns, below the required one it refuses (docs/databases.md).
+        recommended version it warns, below the required one it refuses (docs/databases.md). It
+        also reports whether the other signed procedures still carry their signature (intact,
+        missing or mismatch), for tir doctor; the certificate's user may view definitions in
+        schema tir for that, through the signature only.
 
     Naming: temporary logins are tir_<leaseId>_<grant> (e.g. tir_3f9a0c1d2e4b5a69_read). The service
     principals deliberately start with "tiresias_", not "tir_", so the cleanup job and the logon
@@ -51,6 +58,9 @@
 */
 :on error exit
 SET NOCOUNT ON;
+-- sqlcmd starts with it OFF; procedures keep the setting they were created with, and writes to
+-- tir.Lease's filtered index need it ON.
+SET QUOTED_IDENTIFIER ON;
 GO
 
 ------------------------------------------------------------------------------------------------
@@ -78,12 +88,16 @@ GO
 IF OBJECT_ID(N'tir.Lease', N'U') IS NULL
     CREATE TABLE tir.Lease
     (
-        LoginName sysname      NOT NULL CONSTRAINT PK_tir_Lease PRIMARY KEY,
-        LoginSid  varbinary(85) NOT NULL,
-        LeaseId   varchar(32)  NOT NULL,
-        GrantName varchar(16)  NOT NULL,
-        CreatedAt datetime2(0) NOT NULL,
-        ExpiresAt datetime2(0) NOT NULL,
+        LeaseKey       int IDENTITY  NOT NULL CONSTRAINT PK_tir_Lease PRIMARY KEY,
+        LoginName      sysname       NOT NULL,
+        LoginSid       varbinary(85) NOT NULL,
+        LeaseId        varchar(32)   NOT NULL,
+        GrantName      varchar(16)   NOT NULL,
+        CreatedAt      datetime2(0)  NOT NULL,
+        ExpiresAt      datetime2(0)  NOT NULL,
+        EndedAt        datetime2(0)  NULL,
+        EndReason      varchar(16)   NULL CONSTRAINT CK_tir_Lease_EndReason CHECK (EndReason IN ('ended', 'killed', 'expired', 'missing')),
+        SessionsKilled int           NULL,
         INDEX IX_tir_Lease_LeaseId (LeaseId),
         INDEX IX_tir_Lease_ExpiresAt (ExpiresAt)
     );
@@ -147,6 +161,22 @@ BEGIN
             SELECT LoginName, LoginSid, LeaseId, GrantName, SYSUTCDATETIME(), DATEADD(SECOND, -1, SYSUTCDATETIME()) FROM tir.LeasePrincipal;');
 END;
 GO
+IF COL_LENGTH(N'tir.Lease', N'LeaseKey') IS NULL
+BEGIN
+    -- Version 2 kept one row per login, keyed on its name, and deleted it with the login. All its
+    -- rows are live, so they carry over as they are.
+    ALTER TABLE tir.Lease DROP CONSTRAINT PK_tir_Lease;
+    ALTER TABLE tir.Lease ADD
+        LeaseKey       int IDENTITY NOT NULL CONSTRAINT PK_tir_Lease PRIMARY KEY,
+        EndedAt        datetime2(0) NULL,
+        EndReason      varchar(16)  NULL CONSTRAINT CK_tir_Lease_EndReason CHECK (EndReason IN ('ended', 'killed', 'expired', 'missing')),
+        SessionsKilled int          NULL;
+END;
+GO
+-- A login name is live at most once; the log keeps any number of ended rows for it.
+IF INDEXPROPERTY(OBJECT_ID(N'tir.Lease'), N'UX_tir_Lease_Live', 'IndexID') IS NULL
+    CREATE UNIQUE INDEX UX_tir_Lease_Live ON tir.Lease (LoginName) WHERE EndedAt IS NULL;
+GO
 -- The signing certificate. Its private key (password protected) signs the procedures below; its
 -- public key, copied to master in step 3, is what the server rights are attached to.
 IF CERT_ID(N'tiresias_signing') IS NULL
@@ -156,7 +186,9 @@ IF CERT_ID(N'tiresias_signing') IS NULL
 GO
 
 /*
-    tir.DropLogins: kills the sessions of, and drops, temporary logins.
+    tir.DropLogins: kills the sessions of, and drops, temporary logins, and closes their lease rows
+    with @Reason and the number of sessions killed. Only live rows are touched, so ending a lease
+    twice changes nothing.
       @LeaseId set:  every login of that lease (lease end).
       @LeaseId NULL: every expired login. Login, user, membership and lease row are created in
                      one transaction, so a broker crash cannot leave a partially issued login.
@@ -164,25 +196,28 @@ GO
     rights do not flow into an unsigned inner module). Not granted to anyone.
 */
 CREATE OR ALTER PROCEDURE tir.DropLogins
-    @LeaseId varchar(32) = NULL
+    @LeaseId varchar(32) = NULL,
+    @Reason  varchar(16)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @Login sysname, @LoginSid varbinary(85), @Session int, @Sql nvarchar(max);
+    DECLARE @Login sysname, @LoginSid varbinary(85), @Session int, @Killed int, @Sql nvarchar(max);
     DECLARE doomed CURSOR LOCAL STATIC READ_ONLY FOR
         SELECT p.LoginName, p.LoginSid
         FROM tir.Lease AS l
         JOIN tir.LeasePrincipal AS p ON p.LoginSid = l.LoginSid AND p.LoginName = l.LoginName
                                     AND p.LeaseId = l.LeaseId AND p.GrantName = l.GrantName
-        WHERE (@LeaseId IS NOT NULL AND p.LeaseId = @LeaseId)
-           OR (@LeaseId IS NULL AND l.ExpiresAt <= SYSUTCDATETIME());
+        WHERE l.EndedAt IS NULL
+          AND ((@LeaseId IS NOT NULL AND p.LeaseId = @LeaseId)
+            OR (@LeaseId IS NULL AND l.ExpiresAt <= SYSUTCDATETIME()));
     OPEN doomed;
     FETCH NEXT FROM doomed INTO @Login, @LoginSid;
     WHILE @@FETCH_STATUS = 0
     BEGIN
         -- A login with open sessions can't be dropped, and an open session would outlive the lease.
+        SET @Killed = 0;
         DECLARE sessions CURSOR LOCAL FAST_FORWARD FOR
             SELECT session_id FROM sys.dm_exec_sessions WHERE original_security_id = @LoginSid AND session_id <> @@SPID;
         OPEN sessions;
@@ -191,6 +226,7 @@ BEGIN
         BEGIN
             SET @Sql = N'KILL ' + CAST(@Session AS nvarchar(11)) + N';';
             EXEC (@Sql);
+            SET @Killed += 1;
             FETCH NEXT FROM sessions INTO @Session;
         END;
         CLOSE sessions;
@@ -204,7 +240,8 @@ BEGIN
             SET @Sql = N'DROP LOGIN ' + QUOTENAME(@Login) + N';';
             EXEC (@Sql);
         END;
-        DELETE tir.Lease WHERE LoginName = @Login AND LoginSid = @LoginSid;
+        UPDATE tir.Lease SET EndedAt = SYSUTCDATETIME(), EndReason = @Reason, SessionsKilled = @Killed
+        WHERE LoginName = @Login AND LoginSid = @LoginSid AND EndedAt IS NULL;
         COMMIT;
 
         FETCH NEXT FROM doomed INTO @Login, @LoginSid;
@@ -247,7 +284,7 @@ BEGIN
         THROW 50003, N'ExpiresAt must be within the next 10 hours (UTC).', 1;
 
     SET @Login = N'tir_' + @LeaseId + N'_' + @Grant;
-    IF SUSER_ID(@Login) IS NOT NULL OR EXISTS (SELECT 1 FROM tir.Lease WHERE LoginName = @Login)
+    IF SUSER_ID(@Login) IS NOT NULL OR EXISTS (SELECT 1 FROM tir.Lease WHERE LoginName = @Login AND EndedAt IS NULL)
         THROW 50004, N'A login for this lease and grant already exists.', 1;
 
     -- 'Cb!' + 96 hex digits + 'x': upper, symbol, digits and lower, so CHECK_POLICY accepts it.
@@ -269,25 +306,48 @@ BEGIN
 END;
 GO
 
-/* tir.EndLease: drops every temporary login of the lease. Idempotent: an unknown lease drops nothing. */
+/*
+    tir.EndLease: drops every temporary login of the lease and logs why: ended (the lease ran its
+    course or the broker stopped) or killed (revoked or superseded). Idempotent: an unknown or
+    already ended lease drops nothing. A broker older than schema version 3 passes no @Reason.
+*/
 CREATE OR ALTER PROCEDURE tir.EndLease
-    @LeaseId varchar(32)
+    @LeaseId varchar(32),
+    @Reason  varchar(16) = 'ended'
 AS
 BEGIN
     SET NOCOUNT ON;
     IF @LeaseId IS NULL OR LEN(@LeaseId) NOT BETWEEN 8 AND 32
        OR @LeaseId COLLATE Latin1_General_BIN2 LIKE '%[^0-9a-f]%'
         THROW 50001, N'LeaseId must be 8 to 32 lower-case hex digits.', 1;
-    EXEC tir.DropLogins @LeaseId = @LeaseId;
+    IF @Reason IS NULL OR @Reason COLLATE Latin1_General_BIN2 NOT IN ('ended', 'killed')
+        THROW 50005, N'Reason must be ended or killed.', 1;
+    EXEC tir.DropLogins @LeaseId = @LeaseId, @Reason = @Reason;
 END;
 GO
 
-/* tir.DropExpired: the cleanup job's entry point. Runs as the job owner, so it needs no signature. */
+/*
+    tir.DropExpired: the cleanup job's entry point. Runs as the job owner, so it needs no signature.
+    Drops expired logins, closes live rows whose login is gone (dropped by hand) as missing, and
+    purges rows that ended more than @RetainDays ago; 0 keeps them, and more than 36500 counts as
+    36500 so DATEADD can't overflow.
+*/
 CREATE OR ALTER PROCEDURE tir.DropExpired
+    @RetainDays int = 90
 AS
 BEGIN
     SET NOCOUNT ON;
-    EXEC tir.DropLogins @LeaseId = NULL;
+    EXEC tir.DropLogins @LeaseId = NULL, @Reason = 'expired';
+    UPDATE l SET EndedAt = SYSUTCDATETIME(), EndReason = 'missing'
+    FROM tir.Lease AS l
+    WHERE l.EndedAt IS NULL
+      AND NOT EXISTS (SELECT 1 FROM tir.LeasePrincipal AS p
+                      WHERE p.LoginSid = l.LoginSid AND p.LoginName = l.LoginName
+                        AND p.LeaseId = l.LeaseId AND p.GrantName = l.GrantName);
+    IF @RetainDays > 36500
+        SET @RetainDays = 36500;
+    IF @RetainDays > 0
+        DELETE tir.Lease WHERE EndedAt < DATEADD(DAY, -@RetainDays, SYSUTCDATETIME());
 END;
 GO
 
@@ -307,9 +367,11 @@ IF DATABASE_PRINCIPAL_ID(N'tiresias_signer') IS NULL
 GRANT ALTER ANY USER TO tiresias_signer;
 GRANT ALTER ON ROLE::tir_read TO tiresias_signer;
 GRANT ALTER ON ROLE::tir_write TO tiresias_signer;
+-- For tir.SchemaVersion's signature check: lets the signed procedure see the procedures' signatures.
+GRANT VIEW DEFINITION ON SCHEMA::tir TO tiresias_signer;
 GO
 
--- The provisioner may call the two entry points and nothing else.
+-- The provisioner may call the entry points and nothing else (tir.SchemaVersion: step 4).
 IF DATABASE_PRINCIPAL_ID(N'tiresias_provisioner') IS NULL
     CREATE USER tiresias_provisioner FOR LOGIN tiresias_provisioner;
 GRANT EXECUTE ON OBJECT::tir.BeginLease TO tiresias_provisioner;
@@ -339,12 +401,35 @@ GO
 -- 4. The schema version, stamped last: a database reports it only once everything above is in.
 --    Bump it when a change to this script needs a re-run, with SqlSchema.Current in the broker and
 --    an Upgrade line in CHANGELOG.md. A database without tir.SchemaVersion counts as version 1.
+--    @Signatures: intact, missing (a signed procedure lost its signature, e.g. to CREATE OR ALTER)
+--    or mismatch (master's tiresias_signer is not this database's certificate). Signed itself, so
+--    the check runs with the certificate user's VIEW DEFINITION; once its own signature is gone it
+--    sees no signatures at all and reports missing, never intact.
 ------------------------------------------------------------------------------------------------
 CREATE OR ALTER PROCEDURE tir.SchemaVersion
-    @Version int OUTPUT
+    @Version    int         OUTPUT,
+    @Signatures varchar(16) = NULL OUTPUT
 AS
-    SET @Version = 2;
+BEGIN
+    SET NOCOUNT ON;
+    SET @Version = 3;
+    -- A principal made from a certificate has a SID that ends in the certificate's 20-byte
+    -- thumbprint, so the database user names this database's certificate and the login master's.
+    DECLARE @Signer varbinary(85) = (SELECT sid FROM sys.database_principals WHERE name = N'tiresias_signer');
+    DECLARE @Thumbprint varbinary(20) = SUBSTRING(@Signer, DATALENGTH(@Signer) - 19, 20);
+    IF @Thumbprint IS NULL OR EXISTS (
+        SELECT 1 FROM (VALUES (N'tir.BeginLease'), (N'tir.EndLease'), (N'tir.DropLogins'), (N'tir.SchemaVersion')) AS m(name)
+        WHERE NOT EXISTS (SELECT 1 FROM sys.crypt_properties AS c
+                          WHERE c.class = 1 AND c.major_id = OBJECT_ID(m.name) AND c.thumbprint = @Thumbprint))
+        SET @Signatures = 'missing';
+    ELSE IF ISNULL(SUSER_SID(N'tiresias_signer'), 0x) <> @Signer
+        SET @Signatures = 'mismatch';
+    ELSE
+        SET @Signatures = 'intact';
+END;
 GO
+IF NOT EXISTS (SELECT 1 FROM sys.crypt_properties WHERE major_id = OBJECT_ID(N'tir.SchemaVersion'))
+    ADD SIGNATURE TO tir.SchemaVersion BY CERTIFICATE tiresias_signing WITH PASSWORD = N'$(SigningCertPassword)';
 GRANT EXECUTE ON OBJECT::tir.SchemaVersion TO tiresias_provisioner;
 GO
 

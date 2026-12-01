@@ -119,11 +119,11 @@ public sealed class BrokerState : IDisposable
         .ToArray();
 
     /// <summary>
-    /// Raised with the lease id after a lease ended, for whatever holds per-lease resources outside
-    /// this class (temporary SQL logins, client certificates). Handlers run on the thread pool, never
-    /// under the state lock, so they may call back in.
+    /// Raised with the lease id and why it ended (the reason audited with it) after a lease ended,
+    /// for whatever holds per-lease resources outside this class (temporary SQL logins, client
+    /// certificates). Handlers run on the thread pool, never under the state lock, so they may call back in.
     /// </summary>
-    public event Action<string>? LeaseEnded;
+    public event Action<string, string>? LeaseEnded;
 
     /// <summary>Opens a new lease, ending any current one. The offer is signed by the broker identity.</summary>
     public SignedLeaseOffer BeginLease(string device)
@@ -741,7 +741,7 @@ public sealed class BrokerState : IDisposable
         leaseEnding = null;
         ending?.Cancel();
         if (LeaseEnded is { } handlers)
-            ThreadPool.QueueUserWorkItem(_ => handlers(id));
+            ThreadPool.QueueUserWorkItem(_ => handlers(id, reason));
     }
 
     /// <summary>Opens a vault secret as used from <paramref name="policy"/>: a bound secret opens only under the policy approved for it.</summary>

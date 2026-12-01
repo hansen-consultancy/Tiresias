@@ -9,16 +9,33 @@ namespace Tiresias.Broker;
 public static class SqlSchema
 {
     /// <summary>What the shipped script stamps. Bump it with the script's <c>SET @Version</c> and an Upgrade line in CHANGELOG.md.</summary>
-    public const int Current = 2;
+    public const int Current = 3;
 
     /// <summary>Below this the broker refuses to issue logins: the procedures it calls are missing or differ.</summary>
     public const int Required = 1;
 
     /// <summary>Below this the broker issues logins but warns: the database misses a fix the script carries.</summary>
-    public const int Recommended = 2;
+    public const int Recommended = 3;
 
     /// <summary>A database whose setup predates <c>tir.SchemaVersion</c> (0.6.0 and earlier): same procedures, older roles and lease table.</summary>
     public const int Unversioned = 1;
+
+    /// <summary>The first version whose <c>tir.EndLease</c> takes a <c>@Reason</c> and keeps the lease log.</summary>
+    const int LeaseLog = 3;
+
+    /// <summary>
+    /// The <c>@Reason</c> to pass to <c>tir.EndLease</c> for why the broker ended a lease, or
+    /// <c>null</c> when the database predates the parameter. A lease the user or an administrator
+    /// cut short (revoked, superseded by another device) is <c>killed</c>; any other end
+    /// (hard cap, lost heartbeat, broker shutdown) is <c>ended</c>.
+    /// </summary>
+    public static string? EndReason(int schemaVersion, string brokerReason) =>
+        schemaVersion < LeaseLog ? null
+        : Kills.Contains(brokerReason, StringComparer.OrdinalIgnoreCase) ? "killed"
+        : "ended";
+
+    /// <summary>The broker's reasons (<c>BrokerState.EndLease</c>, <c>LeaseEnd</c> names) for a lease cut short.</summary>
+    static readonly string[] Kills = ["revoked", "device-revoked", "superseded"];
 
     public static SqlSchemaStatus Assess(int version) =>
         version < Required ? SqlSchemaStatus.Refused

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Tiresias.Policy;
@@ -25,6 +26,25 @@ public sealed record SqlServerSetupPlan(Service? Service, IReadOnlyList<SqlServe
     public string Server { get; init; } = "";
 
     public string Database { get; init; } = "";
+
+    /// <summary>The longest retention and interval the setup scripts accept; <c>02-tiresias-cleanup-job.sql</c> and <c>tir.DropExpired</c> repeat them.</summary>
+    public const int MaxLeaseRetentionDays = 36500, MaxCleanupMinutes = 720;
+
+    /// <summary>Days the database keeps ended leases in its lease log (<c>tir.Lease</c>); 0 keeps them forever. Clamped to 0..<see cref="MaxLeaseRetentionDays"/>.</summary>
+    public int LeaseRetentionDays { get; init => field = Math.Clamp(value, 0, MaxLeaseRetentionDays); } = 90;
+
+    /// <summary>How often, in minutes, the cleanup job drops expired logins and purges the lease log. Clamped to 1..<see cref="MaxCleanupMinutes"/>.</summary>
+    public int CleanupMinutes { get; init => field = Math.Clamp(value, 1, MaxCleanupMinutes); } = 15;
+
+    /// <summary>The <c>sqlcmd</c> variables the setup scripts (<c>01</c>, <c>02</c>) use, as <see cref="SqlServerSetupPlanner.Batches"/> takes them.</summary>
+    public IReadOnlyDictionary<string, string> ScriptVariables(string provisionerPassword, string signingCertPassword) => new Dictionary<string, string>
+    {
+        ["Database"] = Database,
+        ["ProvisionerPassword"] = provisionerPassword,
+        ["SigningCertPassword"] = signingCertPassword,
+        ["RetainDays"] = LeaseRetentionDays.ToString(CultureInfo.InvariantCulture),
+        ["CleanupMinutes"] = CleanupMinutes.ToString(CultureInfo.InvariantCulture),
+    };
 }
 
 /// <summary>

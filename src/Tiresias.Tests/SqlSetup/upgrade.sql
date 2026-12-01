@@ -13,34 +13,61 @@ CREATE TABLE orders.Items (Id int PRIMARY KEY);
 GO
 :r previous-setup.sql
 
--- What the broker meets in a database the previous release set up: no version procedure
--- (error 2812, which it reads as unversioned), and a lease in flight.
-DECLARE @Error int = 0;
+-- What the broker meets in a database the previous release set up: an older version, or no
+-- version procedure at all (error 2812, which it reads as unversioned), and a lease in flight.
+-- A version 2 procedure refuses @Signatures (error 8144), which the broker reads as not checked.
+DECLARE @Error int = 0, @Previous int = 1, @SignaturesError int = 0;
 EXECUTE AS LOGIN = 'tiresias_provisioner';
 BEGIN TRY
-    EXEC sp_executesql N'DECLARE @Version int; EXEC tir.SchemaVersion @Version OUTPUT;';
+    EXEC sp_executesql N'EXEC tir.SchemaVersion @Version OUTPUT;', N'@Version int OUTPUT', @Previous OUTPUT;
 END TRY
 BEGIN CATCH
     SET @Error = ERROR_NUMBER();
 END CATCH;
+BEGIN TRY
+    EXEC sp_executesql N'DECLARE @Version int, @Signatures varchar(16); EXEC tir.SchemaVersion @Version OUTPUT, @Signatures OUTPUT;';
+END TRY
+BEGIN CATCH
+    SET @SignaturesError = ERROR_NUMBER();
+END CATCH;
 DECLARE @Login sysname, @Password nvarchar(128), @End datetime2 = DATEADD(hour, 1, SYSUTCDATETIME());
 EXEC tir.BeginLease '33445566', 'write', @End, @Login OUTPUT, @Password OUTPUT;
 REVERT;
-IF @Error <> 2812
-    THROW 50200, 'The previous release''s setup must have no tir.SchemaVersion for the provisioner.', 1;
+IF NOT ((@Error = 2812 AND @SignaturesError = 2812)
+        OR (@Error = 0 AND @Previous < $(CurrentVersion) AND (@Previous >= 3 OR @SignaturesError = 8144)))
+    THROW 50200, 'The previous release''s setup must report an older schema version, or none, to the provisioner.', 1;
+CREATE TABLE #Previous (Version int NOT NULL);
+INSERT #Previous VALUES (@Previous);
 GO
 :r 01-tiresias-setup.sql
 
--- The provisioner reads the current version, the old lease is retired, a new one works.
-DECLARE @Version int;
+-- The provisioner reads the current version and intact signatures. A lease issued by version 1
+-- is retired by the cleanup; from version 2 on it stays live and its own end retires it, logged
+-- as ended by a broker that passes no reason.
+DECLARE @Version int, @Signatures varchar(16), @Previous int = (SELECT Version FROM #Previous);
 EXECUTE AS LOGIN = 'tiresias_provisioner';
 EXEC tir.SchemaVersion @Version OUTPUT;
+EXEC tir.SchemaVersion @Version OUTPUT, @Signatures OUTPUT;
 REVERT;
 IF @Version IS NULL OR @Version <> $(CurrentVersion)
     THROW 50201, 'The upgraded database must report the current schema version to the provisioner.', 1;
+IF @Signatures IS NULL OR @Signatures <> 'intact'
+    THROW 50205, 'The upgraded database must report its signatures intact.', 1;
 EXEC tir.DropExpired;
-IF SUSER_ID('tir_33445566_write') IS NOT NULL
-    THROW 50202, 'The lease issued before the upgrade must be retired by the cleanup.', 1;
+IF @Previous < 2 AND SUSER_ID('tir_33445566_write') IS NOT NULL
+    THROW 50202, 'A lease issued by a version 1 setup must be retired by the cleanup.', 1;
+IF @Previous >= 2
+BEGIN
+    IF SUSER_ID('tir_33445566_write') IS NULL
+        OR NOT EXISTS (SELECT 1 FROM tir.Lease WHERE LoginName = 'tir_33445566_write' AND EndedAt IS NULL)
+        THROW 50206, 'A live lease must survive the upgrade and the cleanup.', 1;
+    EXECUTE AS LOGIN = 'tiresias_provisioner';
+    EXEC tir.EndLease '33445566';
+    REVERT;
+    IF SUSER_ID('tir_33445566_write') IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM tir.Lease WHERE LoginName = 'tir_33445566_write' AND EndReason = 'ended')
+        THROW 50207, 'A lease from before the upgrade must end, and be logged, like any other.', 1;
+END;
 GO
 EXECUTE AS LOGIN = 'tiresias_provisioner';
 DECLARE @Login sysname, @Password nvarchar(128), @End datetime2 = DATEADD(hour, 1, SYSUTCDATETIME());
@@ -52,8 +79,9 @@ IF ISNULL(HAS_PERMS_BY_NAME('orders.Items', 'OBJECT', 'UPDATE'), 0) <> 1
     THROW 50203, 'A lease after the upgrade must reach application data and not the lease records.', 1;
 REVERT;
 EXECUTE AS LOGIN = 'tiresias_provisioner';
-EXEC tir.EndLease '44556677';
+EXEC tir.EndLease '44556677', 'killed';
 REVERT;
 IF SUSER_ID('tir_44556677_write') IS NOT NULL
-    THROW 50204, 'Ending a lease after the upgrade must drop its login.', 1;
+    OR NOT EXISTS (SELECT 1 FROM tir.Lease WHERE LoginName = 'tir_44556677_write' AND EndReason = 'killed')
+    THROW 50204, 'Ending a lease after the upgrade must drop its login and log why.', 1;
 GO
