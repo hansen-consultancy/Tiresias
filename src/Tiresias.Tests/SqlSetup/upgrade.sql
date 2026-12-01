@@ -13,12 +13,12 @@ CREATE TABLE orders.Items (Id int PRIMARY KEY);
 GO
 :r previous-setup.sql
 
--- What the broker meets in a database the previous release set up: no version procedure
--- (error 2812, which it reads as unversioned), and a lease in flight.
-DECLARE @Error int = 0;
+-- What the broker meets in a database the previous release set up: the version it reports, or no
+-- version procedure (error 2812, which it reads as version 1), and a lease in flight.
+DECLARE @Error int = 0, @PreviousVersion int;
 EXECUTE AS LOGIN = 'tiresias_provisioner';
 BEGIN TRY
-    EXEC sp_executesql N'DECLARE @Version int; EXEC tir.SchemaVersion @Version OUTPUT;';
+    EXEC sp_executesql N'EXEC tir.SchemaVersion @Version OUTPUT;', N'@Version int OUTPUT', @Version = @PreviousVersion OUTPUT;
 END TRY
 BEGIN CATCH
     SET @Error = ERROR_NUMBER();
@@ -26,21 +26,40 @@ END CATCH;
 DECLARE @Login sysname, @Password nvarchar(128), @End datetime2 = DATEADD(hour, 1, SYSUTCDATETIME());
 EXEC tir.BeginLease '33445566', 'write', @End, @Login OUTPUT, @Password OUTPUT;
 REVERT;
-IF @Error <> 2812
-    THROW 50200, 'The previous release''s setup must have no tir.SchemaVersion for the provisioner.', 1;
+IF @Error = 2812
+    SET @PreviousVersion = 1;
+ELSE IF @Error <> 0 OR @PreviousVersion IS NULL
+    THROW 50200, 'The previous release''s tir.SchemaVersion must answer the provisioner.', 1;
+IF @PreviousVersion > $(CurrentVersion)
+    THROW 50205, 'The previous release''s setup must not be newer than the current one.', 1;
+CREATE TABLE #Previous (Version int NOT NULL);
+INSERT #Previous VALUES (@PreviousVersion);
 GO
 :r 01-tiresias-setup.sql
 
--- The provisioner reads the current version, the old lease is retired, a new one works.
+-- The provisioner reads the current version, the old lease ends as the upgrade allows, a new one works.
 DECLARE @Version int;
 EXECUTE AS LOGIN = 'tiresias_provisioner';
 EXEC tir.SchemaVersion @Version OUTPUT;
 REVERT;
 IF @Version IS NULL OR @Version <> $(CurrentVersion)
     THROW 50201, 'The upgraded database must report the current schema version to the provisioner.', 1;
+-- Version 2 records each login's SID, and leases from before it can't be matched to theirs, so
+-- the upgrade from version 1 expires them; a re-run from version 2 or later keeps a live lease.
+DECLARE @Previous int = (SELECT Version FROM #Previous);
 EXEC tir.DropExpired;
-IF SUSER_ID('tir_33445566_write') IS NOT NULL
-    THROW 50202, 'The lease issued before the upgrade must be retired by the cleanup.', 1;
+IF @Previous = 1 AND SUSER_ID('tir_33445566_write') IS NOT NULL
+    THROW 50202, 'A lease issued before the upgrade from version 1 must be retired by the cleanup.', 1;
+IF @Previous > 1
+BEGIN
+    IF SUSER_ID('tir_33445566_write') IS NULL
+        THROW 50206, 'A live lease issued before a re-run of the setup must survive the cleanup.', 1;
+    EXECUTE AS LOGIN = 'tiresias_provisioner';
+    EXEC tir.EndLease '33445566';
+    REVERT;
+    IF SUSER_ID('tir_33445566_write') IS NOT NULL
+        THROW 50207, 'Ending a lease issued before a re-run of the setup must drop its login.', 1;
+END;
 GO
 EXECUTE AS LOGIN = 'tiresias_provisioner';
 DECLARE @Login sysname, @Password nvarchar(128), @End datetime2 = DATEADD(hour, 1, SYSUTCDATETIME());
