@@ -19,6 +19,12 @@ its section below.
 
 ### Added
 
+- **`tir env get NAME` hands a running program a placeholder.** For a program `tir run` can't start,
+  such as a desktop app's extension: it runs `tir env get NAME --json` once, keeps the placeholder
+  and base URL, and asks again after a 401. You allow the program in the app, once or until
+  Tiresias locks, and every request is in the activity log. Only for a variable handed out as a
+  placeholder: it never prints a value, and the placeholders are revoked when Tiresias locks.
+  [For a program that is already running](docs/environment-variables.md#for-a-program-that-is-already-running)
 - **The Installed list says who put an extension there.** A browser extension that is part of the
   browser itself (such as Edge's *relevant text changes*, or Opera GX's own features) is marked
   **Built in** and isn't a finding: it doesn't show on the browser's extensions page and can't be

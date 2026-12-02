@@ -14,7 +14,7 @@ namespace Tiresias.Keyring;
 /// <c>tir env</c> and <c>tir run</c>: user environment variables moved into the sealed environment,
 /// handed to one command at a time, or to a terminal through the profile hook. Like
 /// <c>tir secrets</c>, nothing here prints a value, except the script <c>tir env shell</c> hands the
-/// hook, which PowerShell runs rather than shows.
+/// hook, which PowerShell runs rather than shows. <c>tir env get</c> prints a placeholder, never a value.
 /// </summary>
 static class EnvCommand
 {
@@ -34,7 +34,7 @@ static class EnvCommand
         "placeholder" => Placeholder(args),
         "config" => Config(args),
         "import" => Import(args.Require(2, "file"), args.Require(3, "entry"), args.Require(4, "NAME")),
-        _ => throw new UsageException("tir env takes list, protect, put-back, set, remove, hook, shell, nuget, git, placeholder, config or import."),
+        _ => throw new UsageException("tir env takes list, get, protect, put-back, set, remove, hook, shell, nuget, git, placeholder, config or import."),
     };
 
     /// <summary>
@@ -467,6 +467,39 @@ static class EnvCommand
             ? given.Select(pair => new SealedVariable(pair.Key, pair.Value)).ToArray() : [];
         Console.Write(ShellScript.PowerShell(ShellScript.Names(Environment.GetEnvironmentVariable(ShellScript.NamesVariable)), variables));
         return reply.Ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// <c>tir env get NAME [--json]</c>: a placeholder and its base URL for the program that runs this,
+    /// for one that is already running and keeps it (a desktop app's extension). Only for a variable
+    /// delivered as a placeholder, and only through the app, which names that program in consent;
+    /// a variable handed out as its value is refused, since printing it would hand the value over.
+    /// </summary>
+    public static async Task<int> GetAsync(CommandLine args)
+    {
+        var name = args.Require(2, "NAME");
+        if (await AppLink.StateAsync() is null)
+            throw new InvalidOperationException("tir env get needs the Tiresias app: start it, then run this again.");
+        ControlReply? reply;
+        try
+        {
+            reply = await ControlClient.TryAsync(new(ControlRequest.Placeholder, Directory: Directory.GetCurrentDirectory(), Names: [name]), ConsentWait);
+        }
+        catch (Exception e) when (e is IOException or OperationCanceledException)
+        {
+            reply = null;
+        }
+        if (reply is null)
+            throw new InvalidOperationException("No decision came back from the Tiresias app.");
+        if (!reply.Ok)
+            throw new InvalidOperationException(reply.Message ?? "The Tiresias app couldn't hand over a placeholder. Is it up to date?");
+        if (!reply.Approved || reply.Variables is not { Count: > 0 } variables)
+        {
+            Console.Error.WriteLine(reply.Message ?? "Not approved.");
+            return 1;
+        }
+        Console.Out.Write(PlaceholderRequest.Format(variables, reply.ExpiresAt, args.Flag("--json")));
+        return 0;
     }
 
     /// <summary>

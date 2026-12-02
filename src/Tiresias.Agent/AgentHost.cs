@@ -91,6 +91,10 @@ public sealed class AgentHost : IAsyncDisposable
     public void RecordNuGet(NuGetOutcome outcome, string program, int processId, string source, string variable) =>
         activity.Append(NuGetActivity.Record(outcome, program, processId, source, variable));
 
+    /// <summary>Records how a <c>tir env get</c> request was answered: program and variable, never the placeholder.</summary>
+    public void RecordPlaceholder(PlaceholderOutcome outcome, string program, int processId, string variable) =>
+        activity.Append(PlaceholderActivity.Record(outcome, program, processId, variable));
+
     public void RecordPolicyRefusal(string consumer, string service, string? program, string? peer, string reason) =>
         activity.Append(new(AuditKind.Deny, Consumer: consumer, Service: service, Process: program,
             Reason: string.Equals(program, peer, StringComparison.OrdinalIgnoreCase) ? reason : $"{reason} Pipe client: {peer ?? "unidentified"}."));
