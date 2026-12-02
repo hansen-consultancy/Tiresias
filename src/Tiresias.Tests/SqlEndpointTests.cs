@@ -153,7 +153,7 @@ public class SqlAuthorizationTests
     public void Ending_a_lease_raises_LeaseEnded_with_its_id()
     {
         var ended = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        state.LeaseEnded += id => ended.TrySetResult(id);
+        state.LeaseEnded += (id, _) => ended.TrySetResult(id);
         var token = Mint();
         var (allowed, _) = state.AuthorizeSql("Bearer " + token, "appdb", "read", "SELECT 1");
         var leaseId = allowed!.LeaseId;
@@ -163,6 +163,34 @@ public class SqlAuthorizationTests
 
         Assert.That(ended.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
         Assert.That(ended.Task.Result, Is.EqualTo(leaseId));
+    }
+
+    [TestCase("lock", "revoked")]
+    [TestCase("supersede", "superseded")]
+    [TestCase("untrusted-device", "device-revoked")]
+    [TestCase("shutdown", "shutdown")]
+    [TestCase("heartbeat", "HeartbeatLost")]
+    [TestCase("hard-cap", "HardCap")]
+    public void LeaseEnded_carries_the_reason_the_lease_ended_with(string how, string reason)
+    {
+        var ended = new TaskCompletionSource<(string Id, string Reason)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        state.LeaseEnded += (id, why) => ended.TrySetResult((id, why));
+        var (allowed, _) = state.AuthorizeSql("Bearer " + Mint(), "appdb", "read", "SELECT 1");
+        var leaseId = allowed!.LeaseId;
+        allowed.Dispose();
+
+        switch (how)
+        {
+            case "lock": state.End(); break;
+            case "supersede": state.BeginLease("laptop"); break;
+            case "untrusted-device": Assert.That(state.EndLeaseOfUntrustedDevice(_ => false)); break;
+            case "shutdown": state.Dispose(); break;
+            case "heartbeat": time.Now += TimeSpan.FromMinutes(20); state.Tick(); break;
+            case "hard-cap": time.Now += TimeSpan.FromHours(11); state.Tick(); break;
+        }
+
+        Assert.That(ended.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        Assert.That(ended.Task.Result, Is.EqualTo((leaseId, reason)));
     }
 }
 
@@ -343,13 +371,13 @@ public class SqlEndpointTests
     public async Task The_schema_version_is_read_as_the_provisioner_for_a_signed_device()
     {
         await OpenLeaseAndMint();
-        gateway.SchemaVersion = 1;
+        gateway.SetupHealth = new(1, SqlSignatures.Unknown);
         var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
         var schema = DoctorSqlSchema.FromBroker(await response.Content.ReadAsByteArrayAsync());
         Assert.That(schema, Is.EqualTo(new DoctorSqlSchema(1, SqlSchema.Required, SqlSchema.Recommended)));
-        Assert.That(gateway.SchemaAsked.Single(), Does.Contain("tiresias_provisioner"));
+        Assert.That(gateway.HealthAsked.Single(), Does.Contain("tiresias_provisioner"));
     }
 
     [Test]
@@ -358,7 +386,7 @@ public class SqlEndpointTests
         await OpenLeaseAndMint();
         var response = await client.GetAsync("/sql-schema/appdb");
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
-        Assert.That(gateway.SchemaAsked, Is.Empty);
+        Assert.That(gateway.HealthAsked, Is.Empty);
     }
 
     [TestCase("bad-name", "1")]
@@ -379,21 +407,48 @@ public class SqlEndpointTests
         var (leaseId, _) = await OpenLeaseAndMint();
         await client.SendAsync(Signed("/lease/end"));
         Assert.That(gateway.Ended.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
-        Assert.That(gateway.Ended.Task.Result, Is.EqualTo(leaseId));
+        Assert.That(gateway.Ended.Task.Result.LeaseId, Is.EqualTo(leaseId));
+    }
+
+    [Test]
+    public async Task The_gateway_hears_why_the_lease_ended()
+    {
+        var (leaseId, _) = await OpenLeaseAndMint();
+        // A body unlike OpenLeaseAndMint's keeps the second begin from replaying the first's signature.
+        await client.SendAsync(Signed("/lease/begin", new { }));
+        Assert.That(gateway.Ended.Task.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        Assert.That(gateway.Ended.Task.Result, Is.EqualTo((leaseId, "superseded")));
+    }
+
+    [TestCase(SqlSignatures.Intact, "intact")]
+    [TestCase(SqlSignatures.Missing, "missing")]
+    [TestCase(SqlSignatures.Mismatch, "mismatch")]
+    [TestCase(SqlSignatures.Unknown, null)]
+    public async Task The_schema_answer_reports_the_signature_check(SqlSignatures signatures, string? expected)
+    {
+        await OpenLeaseAndMint();
+        gateway.SetupHealth = new(SqlSchema.Current, signatures);
+        var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadAsByteArrayAsync();
+        var json = JsonDocument.Parse(body).RootElement;
+        Assert.That(json.TryGetProperty("signatures", out var field) ? field.ValueKind == JsonValueKind.String ? field.GetString() : null : null, Is.EqualTo(expected));
+        Assert.That(DoctorSqlSchema.FromBroker(body), Is.EqualTo(new DoctorSqlSchema(SqlSchema.Current, SqlSchema.Required, SqlSchema.Recommended, expected)));
     }
 
     sealed class FakeGateway : ISqlGateway
     {
         public ConcurrentQueue<(SqlLeaseTarget Target, SqlQuery Query)> Calls { get; } = new();
-        public TaskCompletionSource<string> Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<(string LeaseId, string Reason)> Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Exception? Error { get; set; }
-        public int SchemaVersion { get; set; } = SqlSchema.Current;
-        public ConcurrentQueue<string> SchemaAsked { get; } = new();
+        public SqlSetupHealth SetupHealth { get; set; } = new(SqlSchema.Current, SqlSignatures.Intact);
+        public ConcurrentQueue<string> HealthAsked { get; } = new();
 
-        public Task<int> SchemaVersionAsync(string provisionerConnectionString, CancellationToken ct)
+        public Task<SqlSetupHealth> SetupHealthAsync(string provisionerConnectionString, CancellationToken ct)
         {
-            SchemaAsked.Enqueue(provisionerConnectionString);
-            return Task.FromResult(SchemaVersion);
+            HealthAsked.Enqueue(provisionerConnectionString);
+            return Task.FromResult(SetupHealth);
         }
 
         public Task<SqlResult> QueryAsync(SqlLeaseTarget target, SqlQuery query, CancellationToken ct)
@@ -414,9 +469,9 @@ public class SqlEndpointTests
             return Task.FromResult(new SqlLogin("Server=db.example;User ID=tir_x_read;Password=temp", Expiry));
         }
 
-        public Task EndLeaseAsync(string leaseId)
+        public Task EndLeaseAsync(string leaseId, string reason)
         {
-            Ended.TrySetResult(leaseId);
+            Ended.TrySetResult((leaseId, reason));
             return Task.CompletedTask;
         }
     }

@@ -81,11 +81,75 @@ provisioning an administrator applies by hand.
 | Below *recommended* | issues the login and logs a warning | warns, with **Set up again...** |
 | Recommended or newer | issues the login | ok, with the version |
 
-Today the current and recommended version is 2 and the required one is 1, so a database set up by
+Today the current and recommended version is 3 and the required one is 1, so a database set up by
 0.6.0 keeps working. To upgrade, follow the steps above: the app's setup again, or for a database
 set up by hand the header of `01-tiresias-setup.sql`. A release that raises the version says so under *Upgrade* in
 `CHANGELOG.md`. CI applies the newest released script and then the current one, and checks that
-leases still work.
+leases still work. Version 3 keeps live leases across the upgrade; only the first upgrade from
+version 1 expires them.
+
+Version 3 adds the lease log, a configurable cleanup and the signature check below. A broker and a
+database on different versions still work together: a newer broker passes a lease-end reason only
+to a database that takes one, and an older broker's lease ends are logged as `ended`.
+
+### The lease log
+
+`tir.Lease` keeps a row for every temporary login after it is dropped: `LeaseId`, `GrantName`,
+`LoginName` and `LoginSid`, `CreatedAt` and `ExpiresAt`, and
+
+| Column | Meaning |
+|---|---|
+| `EndedAt` | when the login was dropped (UTC); `NULL` while it is live |
+| `EndReason` | `ended` (the lease ran its course, hit the workday cap, lost its heartbeat, or the broker stopped), `killed` (revoked, or superseded by another device), `expired` (the cleanup job dropped it after its expiry), `missing` (the login was dropped by hand; the cleanup job closes its row) |
+| `SessionsKilled` | how many open sessions were killed at the end |
+
+A lease the broker ends while the cleanup job runs can be logged `missing` instead of `ended` or
+`killed`: the job saw the login already gone before the broker closed its row. The login is dropped
+either way; only the reason is less precise.
+
+Only `sysadmin` and `db_owner` read it; `tir_read` and `tir_write` cannot. For example:
+`SELECT LeaseId, GrantName, CreatedAt, EndedAt, EndReason, SessionsKilled FROM tir.Lease ORDER BY CreatedAt DESC;`
+
+The cleanup job (`02-tiresias-cleanup-job.sql`, which the app's setup schedules where SQL Server
+Agent runs) calls `tir.DropExpired` every `CleanupMinutes` minutes (15 by default) and purges rows
+that ended more than `RetainDays` days ago (90 by default; `0` keeps them forever). By hand, pass
+both: `sqlcmd ... -i 02-tiresias-cleanup-job.sql -v Database="AppDb" RetainDays=90 CleanupMinutes=15`;
+on Express, with no Agent, schedule `EXEC tir.DropExpired @RetainDays = 90` from Task Scheduler
+instead, as the script's header shows.
+
+### Signature check
+
+`tir.BeginLease`, `tir.EndLease`, `tir.DropLogins` and `tir.SchemaVersion` are signed with the
+database's `tiresias_signing` certificate, whose copy in `master` backs the login
+`tiresias_signer` and its server rights. Any `CREATE OR ALTER` drops a procedure's signature, and
+with it those rights. `tir.SchemaVersion` reports whether every signature is still there
+(`@Signatures OUTPUT`): `intact`; `missing` (a procedure was changed since setup); or `mismatch`
+(`master`'s `tiresias_signer` is not made from this database's certificate). It runs under its own
+signature, which lets it see the others; once its own is gone it sees none and says `missing`,
+never `intact`. The provisioner's rights do not change.
+
+`tir doctor` shows it as **SQL signatures for {service}**: `missing` or `mismatch` fails, with
+**Set up again...**, which signs every procedure anew. A broker or database older than version 3
+sends nothing, and doctor shows no line.
+
+The check detects tampering, it does not prevent it: whoever can alter the procedures can also
+rewrite `tir.SchemaVersion`. For a record of who changed what, use SQL Server Audit.
+
+**The private key.** The certificate keeps its password-protected private key so that setting the
+database up again can sign the procedures again, with the password the app keeps in the vault
+(`{service}-signing`). `ALTER CERTIFICATE tiresias_signing REMOVE PRIVATE KEY` stops anyone from
+signing another procedure with it, but then a re-run needs a fresh certificate (see the script's
+header). It stays opt-in.
+
+### Auditing with SQL Server Audit
+
+The lease log lives in the database it describes; for a record that survives a sysadmin, use SQL
+Server Audit. Leases create and drop a login and a user each, so a server audit specification on
+`SERVER_PRINCIPAL_CHANGE_GROUP` and `DATABASE_PRINCIPAL_CHANGE_GROUP` records them. To keep the
+noise out, or to keep only them, filter on the **server audit's** `WHERE` predicate, for example
+`WHERE object_name NOT LIKE 'tir[_]%'` (the login or user changed; the brackets make `_` literal);
+an audit specification has no filter of its own. Add `SCHEMA_OBJECT_CHANGE_GROUP` to record who altered a
+`tir` procedure.
 
 ### Shape
 

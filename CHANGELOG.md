@@ -8,6 +8,30 @@ its section below.
 
 ## [Unreleased]
 
+### Upgrade
+
+- **SQL Server: set each database up again (schema version 3)** to get the lease log, the
+  configurable cleanup and the signature check. For a database the app set up, run **Set up a SQL
+  Server** again for it, as a sysadmin, from the same vault; for one set up by hand, apply
+  `01-tiresias-setup.sql` and then `02-tiresias-cleanup-job.sql` with `-v RetainDays=90
+  CleanupMinutes=15`. Live leases carry over. Until then leases still work, but the broker logs a
+  warning and `tir doctor` lists the database. [SQL Server setup version](docs/databases.md#setup-version)
+
+### Added
+
+- **SQL Server keeps a lease log.** The database keeps a row for every temporary login after its
+  lease ends: when, why (ended, killed by a revoke or another device, expired, or dropped by hand)
+  and how many open sessions were killed. The cleanup job purges ended rows after 90 days; on Express, which has no
+  SQL Agent, they stay until you schedule `tir.DropExpired` yourself.
+  [The lease log](docs/databases.md#the-lease-log)
+- **The cleanup job runs every 15 minutes (was 5), and you can change it.** Pass `CleanupMinutes` and
+  `RetainDays` to `02-tiresias-cleanup-job.sql`; the app's setup uses 15 and 90.
+- **`tir doctor` checks the SQL procedures are still signed.** A `tir` procedure changed since
+  setup, or a server signer from another certificate, fails with **Set up again...**, which signs
+  them anew. [Signature check](docs/databases.md#signature-check)
+- **Advice for SQL Server Audit.** How to record lease logins and changes to the `tir` procedures,
+  and filter them. [Auditing](docs/databases.md#auditing-with-sql-server-audit)
+
 ### Fixed
 
 - **NuGet finds the Tiresias credential plugin again.** Since 0.6.0, `nuget-plugin-tiresias.exe`

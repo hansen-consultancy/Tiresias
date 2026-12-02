@@ -47,7 +47,9 @@ Invoke-WithLocalDb {
     try {
         $session.Open()
         $cleanup = "EXECUTE AS LOGIN = 'tiresias_provisioner'; EXEC tir.EndLease '22334455'; REVERT;
-            IF SUSER_ID('tir_22334455_read') IS NOT NULL THROW 50106, 'An active lease login survived cleanup.', 1;"
+            IF SUSER_ID('tir_22334455_read') IS NOT NULL THROW 50106, 'An active lease login survived cleanup.', 1;
+            IF NOT EXISTS (SELECT 1 FROM tir.Lease WHERE LoginName = 'tir_22334455_read' AND EndReason = 'ended' AND SessionsKilled = 1)
+                THROW 50116, 'The lease log must count the session the lease end killed.', 1;"
         & $sqlcmd -S $server -E -C -b -d AppDb -Q $cleanup
         if ($LASTEXITCODE -ne 0) { throw 'The provisioner could not retire an in-use login.' }
     } finally { $session.Dispose() }

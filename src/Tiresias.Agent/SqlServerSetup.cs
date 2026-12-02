@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -71,17 +72,12 @@ public static class SqlServerSetup
                 progress.Report($"Giving {Provisioner} a new password");
                 await ExecuteAsync(connection, $"ALTER LOGIN {Provisioner} WITH PASSWORD = N'{password}';", ct);
             }
-            var variables = new Dictionary<string, string>
-            {
-                ["Database"] = plan.Database,
-                ["ProvisionerPassword"] = password,
-                ["SigningCertPassword"] = signing,
-            };
+            var variables = plan.ScriptVariables(password, signing);
             progress.Report($"Creating the tir schema, roles and signed procedures in {plan.Database}");
             await RunScriptAsync(connection, "01-tiresias-setup.sql", variables, ct);
             // An upgrade marks the logins it can't carry forward expired; retire them now, as the script's upgrade steps do.
             progress.Report($"Dropping expired temporary logins in {plan.Database}");
-            await ExecuteAsync(connection, $"EXEC {Bracket(plan.Database)}.tir.DropExpired;", ct);
+            await ExecuteAsync(connection, $"EXEC {Bracket(plan.Database)}.tir.DropExpired @RetainDays = {plan.LeaseRetentionDays.ToString(CultureInfo.InvariantCulture)};", ct);
 
             if (state.HasAgent)
             {
@@ -96,7 +92,7 @@ public static class SqlServerSetup
                 }
             }
             else
-                warnings.Add("SQL Server Agent isn't running, so there is no cleanup job. Leases still drop their logins when they end; see 02-tiresias-cleanup-job.sql to schedule tir.DropExpired another way.");
+                warnings.Add("SQL Server Agent isn't running, so there is no cleanup job. Leases still drop their logins when they end; see 02-tiresias-cleanup-job.sql to schedule tir.DropExpired (with @RetainDays) another way.");
 
             ddlTriggers = await NamesAsync(connection, $"SELECT name FROM {Bracket(plan.Database)}.sys.triggers WHERE parent_class = 0 AND is_disabled = 0 ORDER BY name;", ct);
         }
