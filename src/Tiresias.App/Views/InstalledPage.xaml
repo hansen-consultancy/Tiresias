@@ -28,13 +28,18 @@
         <ComboBox x:Name="Show" Width="200" ItemsSource="{Binding Filters}" DisplayMemberPath="Label" SelectedValuePath="Value"
                   SelectedValue="{Binding View}" AutomationProperties.LabeledBy="{Binding ElementName=ShowLabel}" />
       </StackPanel>
+      <StackPanel Margin="0,0,12,8">
+        <Label x:Name="PublisherLabel" Content="{l:S Installed_PublisherLabel}" Target="{Binding ElementName=PublisherPick}" Padding="0,0,0,4" />
+        <ComboBox x:Name="PublisherPick" Width="220" ItemsSource="{Binding PublisherFilters}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                  SelectedValue="{Binding PublisherView}" AutomationProperties.LabeledBy="{Binding ElementName=PublisherLabel}" />
+      </StackPanel>
       <!-- Off by default: the only thing the app sends anywhere about what is installed (docs/attack-surface.md#trust). -->
       <CheckBox Content="{l:S Installed_Online}" IsChecked="{Binding IsOnline}" ToolTip="{l:S Installed_OnlineTip}"
                 VerticalAlignment="Bottom" Margin="0,0,12,12" />
     </WrapPanel>
 
     <Grid Grid.Row="3">
-      <!-- Two columns that fit any width; everything else about the selected program is in the panel below. -->
+      <!-- Three columns that fit any width; everything else about the selected program is in the panel below. -->
       <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
                 GridLinesVisibility="None" CanUserAddRows="False" SelectionMode="Single"
                 AutomationProperties.Name="{l:S Installed_ListName}">
@@ -50,6 +55,11 @@
                   </Grid>
                   <!-- Quiet marks at the end of the name: New (installed lately), an unsigned program file or the user's own build. -->
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <!-- An extension that is part of its browser, set by policy, or only a folder left behind (no host loads it). -->
+                    <Border Visibility="{Binding BadgeVisibility}" CornerRadius="4" Padding="5,0" Margin="0,0,6,0" VerticalAlignment="Center"
+                            BorderThickness="1" BorderBrush="{DynamicResource TextFillColorSecondaryBrush}" ToolTip="{Binding Source}">
+                      <TextBlock Text="{Binding Badge}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Border>
                     <Border Visibility="{Binding NewVisibility}" CornerRadius="4" Padding="5,0" Margin="0,0,6,0" VerticalAlignment="Center"
                             BorderThickness="1" BorderBrush="{DynamicResource AccentTextFillColorPrimaryBrush}" ToolTip="{x:Static v:InstalledRow.NewTip}">
                       <TextBlock Text="{l:S Installed_New}" FontSize="11" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
@@ -61,6 +71,22 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" ToolTip="{l:S Program_BuiltByYouTip}" />
                   </StackPanel>
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <!-- The publisher with its trust: a shield for one the user trusts, a check for one checked but not trusted, nothing for a claim. -->
+          <DataGridTemplateColumn Header="{l:S Installed_ColPublisher}" Width="2*" SortMemberPath="Publisher">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <DockPanel Margin="4,2" ToolTip="{Binding TrustTip}">
+                  <Grid Width="14" Margin="0,0,6,0" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <TextBlock Text="&#xEA18;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Visibility="{Binding TrustedVisibility}"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Visibility="{Binding VerifiedVisibility}"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                  </Grid>
+                  <TextBlock Text="{Binding Publisher}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
@@ -82,10 +108,20 @@
       </TextBlock>
     </Grid>
 
-    <!-- The selected program in full: values wrap, the folder can be selected and copied. -->
+    <!-- The selected program in full: every value can be selected and copied, or all of it at once with Copy details
+         (the window is kept out of screenshots, since other pages show secret values). -->
     <Border Grid.Row="4" Style="{StaticResource Card}" Margin="0,12,0,0" Visibility="{Binding DetailsVisibility}"
             AutomationProperties.Name="{Binding Selected.Spoken}">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="360">
       <Grid DataContext="{Binding Selected}">
+        <Grid.Resources>
+          <Style x:Key="Value" TargetType="TextBox" BasedOn="{StaticResource SelectableText}">
+            <!-- The panel's own font, not SelectableText's monospace, which suits a folder path only. -->
+            <Setter Property="FontFamily" Value="{Binding FontFamily, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            <Setter Property="FontSize" Value="{Binding FontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            <Setter Property="Margin" Value="0,2" />
+          </Style>
+        </Grid.Resources>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="*" />
@@ -103,49 +139,75 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TextBlock Grid.ColumnSpan="2" Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" />
+        <TextBox Grid.ColumnSpan="2" Text="{Binding Name, Mode=OneWay}" Style="{StaticResource Value}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"
+                 AutomationProperties.Name="{l:S Installed_ColName}" />
         <TextBlock Grid.Row="1" Text="{l:S Installed_ColVersion}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Version}" TextWrapping="Wrap" Margin="0,2" />
+        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Version, Mode=OneWay}" Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColVersion}" />
         <TextBlock Grid.Row="2" Text="{l:S Installed_ColFor}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding For}" TextWrapping="Wrap" Margin="0,2" />
-        <TextBlock Grid.Row="3" Text="{l:S Installed_ColInstalledOn}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding InstalledOn}" TextWrapping="Wrap" Margin="0,2" />
-        <TextBlock Grid.Row="4" Text="{l:S Installed_ColUse}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Use}" TextWrapping="Wrap" Margin="0,2" />
-        <TextBlock Grid.Row="5" Text="{l:S Installed_ColReached}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reached}" TextWrapping="Wrap" Margin="0,2" />
-        <TextBlock Grid.Row="6" Text="{l:S Installed_ColFolder}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Folder, Mode=OneWay}" Style="{StaticResource SelectableText}" TextWrapping="Wrap"
+        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding For, Mode=OneWay}" Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColFor}" />
+        <!-- An extension only: who put it there (the user, the browser itself, another program, a policy), or that it is a leftover. -->
+        <TextBlock Grid.Row="3" Text="{l:S Installed_ColSource}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" Visibility="{Binding SourceVisibility}" />
+        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Source, Mode=OneWay}" Style="{StaticResource Value}" Visibility="{Binding SourceVisibility}"
+                 AutomationProperties.Name="{l:S Installed_ColSource}" />
+        <TextBlock Grid.Row="4" Text="{l:S Installed_ColInstalledOn}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding InstalledOn, Mode=OneWay}" Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColInstalledOn}" />
+        <TextBlock Grid.Row="5" Text="{l:S Installed_ColUse}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Use, Mode=OneWay}" Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColUse}" />
+        <TextBlock Grid.Row="6" Text="{l:S Installed_ColReached}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Reached, Mode=OneWay}" Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColReached}" />
+        <TextBlock Grid.Row="7" Text="{l:S Installed_ColFolder}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Folder, Mode=OneWay}" Style="{StaticResource SelectableText}" TextWrapping="Wrap"
                  AutomationProperties.Name="{l:S Installed_ColFolder}" />
-        <TextBlock Grid.Row="7" Text="{l:S Installed_ColPublisher}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding Publisher}" TextWrapping="Wrap" Margin="0,2" />
-        <TextBlock Grid.Row="8" Text="{l:S Installed_ColSigner}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="8" Grid.Column="1" x:Name="SignerText" Text="{Binding DataContext.Signer, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                   TextWrapping="Wrap" Margin="0,2" />
-        <!-- Trust goes to the valid signature's publisher only; the panel's other button row stays Search online. -->
-        <TextBlock Grid.Row="9" Text="{l:S Installed_ColTrust}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
-        <TextBlock Grid.Row="9" Grid.Column="1" Text="{Binding DataContext.Trust, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                   TextWrapping="Wrap" Margin="0,2" />
-        <!-- A global tool only: what the online lookups said, beside the offline signer. -->
-        <TextBlock Grid.Row="10" Text="{l:S Installed_ColOnline}" Style="{StaticResource CaptionText}" Margin="0,2,16,2"
+        <TextBlock Grid.Row="8" Text="{l:S Installed_ColPublisher}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding Publisher, Mode=OneWay}" Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColPublisher}" />
+        <TextBlock Grid.Row="9" Text="{l:S Installed_ColSigner}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="9" Grid.Column="1" x:Name="SignerText" Text="{Binding DataContext.Signer, Mode=OneWay, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                 Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColSigner}" />
+        <!-- Trust goes to the valid signature's or the marketplace's publisher only; the panel's other button row stays Search online. -->
+        <TextBlock Grid.Row="10" Text="{l:S Installed_ColTrust}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding DataContext.Trust, Mode=OneWay, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                 Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColTrust}" />
+        <!-- A global tool only: what the online lookups said, beside the offline signer, and OSV.dev's page to check it. -->
+        <TextBlock Grid.Row="11" Text="{l:S Installed_ColOnline}" Style="{StaticResource CaptionText}" Margin="0,2,16,2"
                    Visibility="{Binding DataContext.OnlineVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-        <TextBlock Grid.Row="10" Grid.Column="1" Text="{Binding DataContext.Online, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                   TextWrapping="Wrap" Margin="0,2"
-                   Visibility="{Binding DataContext.OnlineVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-        <WrapPanel Grid.Row="11" Grid.ColumnSpan="2" Margin="0,8,0,0">
+        <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding DataContext.Online, Mode=OneWay, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                 Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColOnline}"
+                 Visibility="{Binding DataContext.OnlineVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+        <TextBlock Grid.Row="12" Text="{l:S Installed_ColOsv}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" Visibility="{Binding OsvVisibility}" />
+        <TextBox Grid.Row="12" Grid.Column="1" Text="{Binding Osv, Mode=OneWay}" Style="{StaticResource SelectableText}" TextWrapping="Wrap"
+                 Visibility="{Binding OsvVisibility}" AutomationProperties.Name="{l:S Installed_ColOsv}" />
+        <!-- How to remove it, or why it can't be: Settings, its manager, its host's extensions page, or nothing for a part of the browser. -->
+        <TextBlock Grid.Row="13" Text="{l:S Installed_ColRemove}" Style="{StaticResource CaptionText}" Margin="0,2,16,2" />
+        <TextBox Grid.Row="13" Grid.Column="1" Text="{Binding Removal, Mode=OneWay}" Style="{StaticResource Value}" AutomationProperties.Name="{l:S Installed_ColRemove}" />
+        <WrapPanel Grid.Row="14" Grid.ColumnSpan="2" Margin="0,8,0,0">
           <!-- Its manager's update and uninstall (#106): each asks first, with the exact command. -->
-          <Button Style="{StaticResource RowButton}" Content="{Binding UpdateLabel}" Click="OnUpdate" Margin="0,0,8,0"
+          <Button Style="{StaticResource RowButton}" Content="{Binding UpdateLabel}" Click="OnUpdate" Margin="0,0,8,8"
                   Visibility="{Binding UpdateVisibility}" ToolTip="{l:S Package_UpdateTip}" />
-          <Button Style="{StaticResource RowButton}" Content="{Binding UninstallLabel}" Click="OnUninstall" Margin="0,0,8,0"
+          <Button Style="{StaticResource RowButton}" Content="{Binding UninstallLabel}" Click="OnUninstall" Margin="0,0,8,8"
                   Visibility="{Binding UninstallVisibility}" ToolTip="{l:S Package_UninstallTip}" />
+          <!-- A leftover only: its folder, or all of its host's at once, to the Recycle Bin; each asks first. -->
+          <Button Style="{StaticResource RowButton}" Content="{l:S Installed_Recycle}" Click="OnRecycle" Margin="0,0,8,8"
+                  Visibility="{Binding RecycleVisibility}" ToolTip="{l:S Installed_RecycleTip}" />
+          <Button Style="{StaticResource RowButton}" Click="OnCleanUp" Margin="0,0,8,8" ToolTip="{l:S Installed_RecycleTip}"
+                  Content="{Binding DataContext.CleanUpLabel, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                  Visibility="{Binding DataContext.CleanUpVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+          <Button Style="{StaticResource RowButton}" Content="{l:S Installed_Reveal}" Click="OnReveal" Margin="0,0,8,8"
+                  Visibility="{Binding RevealVisibility}" />
+          <Button Style="{StaticResource RowButton}" Content="{l:S Installed_Osv}" Click="OnOsv" Margin="0,0,8,8"
+                  Visibility="{Binding OsvVisibility}" ToolTip="{l:S Installed_OsvTip}" />
           <Button Style="{StaticResource RowButton}" Content="{l:S Installed_SearchOnline}" Click="OnSearchOnline"
-                  Margin="0,0,8,0" ToolTip="{l:S Installed_SearchOnlineTip}" />
-          <Button Style="{StaticResource RowButton}" Click="OnTrust" ToolTip="{l:S Installed_TrustTip}"
+                  Margin="0,0,8,8" ToolTip="{l:S Installed_SearchOnlineTip}" />
+          <Button Style="{StaticResource RowButton}" Content="{l:S Installed_Copy}" Click="OnCopy" Margin="0,0,8,8" ToolTip="{l:S Installed_CopyTip}" />
+          <Button Style="{StaticResource RowButton}" Click="OnTrust" ToolTip="{l:S Installed_TrustTip}" Margin="0,0,8,8"
                   Content="{Binding DataContext.TrustButton, RelativeSource={RelativeSource AncestorType=UserControl}}"
                   Visibility="{Binding DataContext.TrustButtonVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" />
         </WrapPanel>
       </Grid>
+      </ScrollViewer>
     </Border>
 
     <Grid Grid.Row="5" Margin="0,16,0,0">

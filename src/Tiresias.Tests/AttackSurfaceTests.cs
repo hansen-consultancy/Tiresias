@@ -49,6 +49,13 @@ public class AttackSurfaceTests
         Assert.That(Run([Extension("acme.helper", publisher: null)], uses: [Use(CodeExe, "github", daysAgo: 120), Use(CursorExe, "github")]), Is.Empty);
     }
 
+    [TestCase(ExtensionSource.Component, ExtensionLeftover.None)]
+    [TestCase(ExtensionSource.Policy, ExtensionLeftover.None)]
+    [TestCase(ExtensionSource.User, ExtensionLeftover.HostMissing)]
+    [TestCase(ExtensionSource.User, ExtensionLeftover.Unlisted)]
+    public void One_the_user_cant_remove_is_not_a_finding(ExtensionSource source, ExtensionLeftover leftover) =>
+        Assert.That(Run([Extension("acme.helper", publisher: null) with { Source = source, Leftover = leftover }], uses: [Use(CodeExe, "github")]), Is.Empty);
+
     [Test]
     public void A_known_recent_extension_is_not_a_finding()
     {
@@ -163,6 +170,24 @@ public class AttackSurfaceTests
         Assert.That(found.Select(e => (e.Id, e.Publisher)), Is.EqualTo(new (string, string?)[] { ("ms-python.python", "Microsoft"), ("acme.local", null), ("acme.old", "acme") }));
         Assert.That(found[0].Updated, Is.EqualTo(DateTimeOffset.FromUnixTimeMilliseconds(1763546400000)));
         Assert.That(Doctor.Extensions(Code, "{broken"), Is.Empty);
+    }
+
+    [Test]
+    public void Each_extensions_folder_is_its_relative_location_and_never_outside()
+    {
+        const string json = """
+            [
+              {"identifier":{"id":"acme.one"},"relativeLocation":"acme.one-1.0.0"},
+              {"identifier":{"id":"acme.up"},"relativeLocation":".."},
+              {"identifier":{"id":"acme.away"},"relativeLocation":"..\\..\\Windows"},
+              {"identifier":{"id":"acme.none"}}
+            ]
+            """;
+        var folder = Path.Combine("home", ".vscode", "extensions");
+
+        Assert.That(Doctor.Extensions(Code, json, folder).Select(e => e.Folder),
+            Is.EqualTo(new[] { Path.Combine(folder, "acme.one-1.0.0"), null, null, null }));
+        Assert.That(Doctor.Extensions(Code, json).All(e => e.Folder is null), Is.True);
     }
 
     [TestCase("-99999999999999999")]

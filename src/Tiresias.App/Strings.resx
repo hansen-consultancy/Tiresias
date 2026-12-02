@@ -2088,7 +2088,7 @@ Close them, then choose the update in the tray menu again.</value>
     <value>Not trusted</value>
   </data>
   <data name="Installed_TrustNone" xml:space="preserve">
-    <value>Only a valid signature can be trusted</value>
+    <value>Only a valid signature or a marketplace publisher can be trusted</value>
   </data>
   <data name="Installed_TrustTip" xml:space="preserve">
     <value>Hide findings that only say something this publisher signed is unused or old, for everything it signs, now and after updates. A blocked program, a missing signature or a known vulnerability still shows.</value>
@@ -3431,5 +3431,146 @@ Close them, then choose the update in the tray menu again.</value>
   </data>
   <data name="Finding_FixStartupList" xml:space="preserve">
     <value>Show startup programs</value>
+  </data>
+  <data name="Installed_PublisherLabel" xml:space="preserve">
+    <value>Publisher</value>
+  </data>
+  <data name="Installed_PublisherAll" xml:space="preserve">
+    <value>Any publisher</value>
+  </data>
+  <data name="Installed_PublisherTrusted" xml:space="preserve">
+    <value>Trusted by you</value>
+  </data>
+  <data name="Installed_PublisherVerified" xml:space="preserve">
+    <value>Checked, not trusted yet</value>
+  </data>
+  <data name="Installed_PublisherUnverified" xml:space="preserve">
+    <value>Not checked (a name only)</value>
+  </data>
+  <data name="Installed_TrustTrustedTip" xml:space="preserve">
+    <value>A publisher you trust</value>
+  </data>
+  <data name="Installed_TrustVerifiedTip" xml:space="preserve">
+    <value>Its publisher is checked (a valid signature or the marketplace), but you haven't trusted it</value>
+  </data>
+  <data name="Installed_TrustUnverifiedTip" xml:space="preserve">
+    <value>No checked publisher: the name shown is only what the installer or extension claims</value>
+  </data>
+  <data name="Installed_ColSource" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="Installed_SourceUser" xml:space="preserve">
+    <value>Installed by you in {0}</value>
+  </data>
+  <data name="Installed_SourceBundled" xml:space="preserve">
+    <value>Came with {0} (removable)</value>
+  </data>
+  <data name="Installed_SourceComponent" xml:space="preserve">
+    <value>Built in: a part of {0} itself, not shown on its extensions page</value>
+  </data>
+  <data name="Installed_SourceOtherProgram" xml:space="preserve">
+    <value>Added to {0} by another program on this PC</value>
+  </data>
+  <data name="Installed_SourcePolicy" xml:space="preserve">
+    <value>Installed in {0} by your organisation's policy</value>
+  </data>
+  <data name="Installed_SourceHostMissing" xml:space="preserve">
+    <value>Left behind: {0} isn't installed any more, so nothing loads it</value>
+  </data>
+  <data name="Installed_SourceUnlisted" xml:space="preserve">
+    <value>Left behind: {0} no longer lists it, so it doesn't load it</value>
+  </data>
+  <data name="Installed_BadgeLeftover" xml:space="preserve">
+    <value>Left behind</value>
+  </data>
+  <data name="Installed_BadgeBuiltIn" xml:space="preserve">
+    <value>Built in</value>
+  </data>
+  <data name="Installed_BadgePolicy" xml:space="preserve">
+    <value>Policy</value>
+  </data>
+  <data name="Installed_ColRemove" xml:space="preserve">
+    <value>To remove</value>
+  </data>
+  <data name="Installed_RemoveHostMissing" xml:space="preserve">
+    <value>Nothing to uninstall: its folder stayed when {0} was uninstalled. Move it to the Recycle Bin to clean up</value>
+  </data>
+  <data name="Installed_RemoveUnlisted" xml:space="preserve">
+    <value>{0} no longer lists it, so its folder is all that is left. Close {0}, then move it to the Recycle Bin</value>
+  </data>
+  <data name="Installed_RemoveComponent" xml:space="preserve">
+    <value>Can't be removed on its own: it is part of {0}, which installs and updates it, and it doesn't show on {1}. It goes when {0} is uninstalled</value>
+  </data>
+  <data name="Installed_RemovePolicy" xml:space="preserve">
+    <value>Only your organisation's administrator can remove it: a policy installs it in {0}</value>
+  </data>
+  <data name="Installed_RemoveBundled" xml:space="preserve">
+    <value>Remove it in {0} at {1}, like one you installed</value>
+  </data>
+  <data name="Installed_RemoveOtherProgram" xml:space="preserve">
+    <value>Remove it in {0} at {1}. If it comes back, uninstall the program that added it</value>
+  </data>
+  <data name="Installed_RemoveCli" xml:space="preserve">
+    <value>Remove it in {0}'s Extensions view, or run: {1}</value>
+  </data>
+  <data name="Installed_RemoveByHand" xml:space="preserve">
+    <value>Remove it in {0} at {1}</value>
+  </data>
+  <data name="Installed_RemoveWinget" xml:space="preserve">
+    <value>Use Uninstall below, or Settings, Apps, Installed apps, which runs its own uninstaller</value>
+  </data>
+  <data name="Installed_RemoveSettings" xml:space="preserve">
+    <value>Uninstall it in Settings, Apps, Installed apps (Open Settings below), which runs its own uninstaller</value>
+  </data>
+  <data name="Installed_RemoveManaged" xml:space="preserve">
+    <value>Installed for everyone on a PC your organisation manages: ask its administrator to remove it</value>
+  </data>
+  <data name="Installed_RemoveTool" xml:space="preserve">
+    <value>Use Uninstall below, or run: {0}</value>
+  </data>
+  <data name="Installed_RemoveToolByHand" xml:space="preserve">
+    <value>Uninstall it with {0}</value>
+  </data>
+  <data name="Installed_ColOsv" xml:space="preserve">
+    <value>OSV.dev page</value>
+  </data>
+  <data name="Installed_Osv" xml:space="preserve">
+    <value>Open on OSV.dev</value>
+  </data>
+  <data name="Installed_OsvTip" xml:space="preserve">
+    <value>Opens OSV.dev's list of advisories for this package, so you can check what the lookup said yourself</value>
+  </data>
+  <data name="Installed_Copy" xml:space="preserve">
+    <value>Copy details</value>
+  </data>
+  <data name="Installed_CopyTip" xml:space="preserve">
+    <value>Copies everything shown here as text, for a ticket or a message</value>
+  </data>
+  <data name="Installed_Reveal" xml:space="preserve">
+    <value>Show in Explorer</value>
+  </data>
+  <data name="Installed_Recycle" xml:space="preserve">
+    <value>Move to Recycle Bin</value>
+  </data>
+  <data name="Installed_RecycleTip" xml:space="preserve">
+    <value>Nothing loads a leftover; the Recycle Bin gives it back if you need it</value>
+  </data>
+  <data name="Installed_CleanUp" xml:space="preserve">
+    <value>Clean up all {0} left by {1}</value>
+  </data>
+  <data name="Installed_RecycleHeading" xml:space="preserve">
+    <value>Move this leftover to the Recycle Bin?</value>
+  </data>
+  <data name="Installed_RecycleBody" xml:space="preserve">
+    <value>Moves {0} to the Recycle Bin. Nothing loads it now, and you can restore it from there.</value>
+  </data>
+  <data name="Installed_RecycleAction" xml:space="preserve">
+    <value>Move to Recycle Bin</value>
+  </data>
+  <data name="Installed_RecycleFailed" xml:space="preserve">
+    <value>{0} couldn't be moved to the Recycle Bin: a program may have it open. Close it and try again.</value>
+  </data>
+  <data name="Installed_SummaryLeftovers" xml:space="preserve">
+    <value>{0} left behind</value>
   </data>
 </root>

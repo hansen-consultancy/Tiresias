@@ -79,6 +79,20 @@ public class SurfaceInventoryTests
     }
 
     [Test]
+    public void The_inventory_says_which_extensions_are_built_in_or_left_behind()
+    {
+        var edge = new ExtensionHost("Edge", "msedge.exe", null, "edge://extensions");
+        var code = new ExtensionHost("VS Code", "Code.exe", "code");
+        var inventory = new SurfaceInventory(
+            [new(edge, "jmjflgjpcpepeafmmgdpfkogkghcpiha", "1.0", null, null, Source: ExtensionSource.Component),
+             new(code, "acme.helper", "1.0", "Acme", null, Leftover: ExtensionLeftover.HostMissing)],
+            new(Now, []), [], [], []);
+
+        Assert.That(Doctor.InventoryLines(inventory, Now), Does.Contain("    jmjflgjpcpepeafmmgdpfkogkghcpiha 1.0, unknown publisher, updated unknown, built in (part of Edge)"));
+        Assert.That(Doctor.InventoryLines(inventory, Now), Does.Contain("    acme.helper 1.0, Acme, updated unknown, left behind (VS Code isn't installed)"));
+    }
+
+    [Test]
     public void No_listing_is_due() => Assert.That(ToolSnapshot.IsDue(null, Now), Is.True);
 
     [TestCase(-23, false)]

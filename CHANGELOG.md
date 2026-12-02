@@ -19,6 +19,21 @@ its section below.
 
 ### Added
 
+- **The Installed list says who put an extension there.** A browser extension that is part of the
+  browser itself (such as Edge's *relevant text changes*, or Opera GX's own features) is marked
+  **Built in** and isn't a finding: it doesn't show on the browser's extensions page and can't be
+  removed on its own. One set by your organisation's policy, added by another program or installed
+  with the browser says so too. [Attack surface](docs/attack-surface.md)
+- **Left-behind extensions are marked, and can be cleaned up.** Uninstalling VS Code (or Cursor,
+  Windsurf) keeps its extensions folder; the Installed list now marks those extensions **Left
+  behind** instead of installed, and offers to move them to the Recycle Bin, one or all at once.
+- **The Installed panel can be copied.** Every value can be selected, **Copy details** copies them
+  all, and each item says where it lives and how to remove it (or why it can't be).
+- **Publisher trust shows in the Installed list.** A Publisher column marks the publishers you
+  trust and those whose signature checked, and a **Publisher** picker filters on it. An extension's
+  marketplace publisher can be trusted from the panel too.
+- **Open on OSV.dev.** A global tool checked online links to OSV.dev's page for that package, to
+  check the answer yourself.
 - **SQL Server keeps a lease log.** The database keeps a row for every temporary login after its
   lease ends: when, why (ended, killed by a revoke or another device, expired, or dropped by hand)
   and how many open sessions were killed. The cleanup job purges ended rows after 90 days; on Express, which has no
