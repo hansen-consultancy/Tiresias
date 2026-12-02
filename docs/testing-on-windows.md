@@ -314,7 +314,9 @@ personal access token.
    credentials out of the file. The environment variables window's **NuGet feeds** does the same
    with **Move to Tiresias**. By hand instead: `tir env set FEED_PAT`, then
    `tir env nuget add <source-url> FEED_PAT` (GitHub Packages: `--username <your GitHub login>`),
-   and remove the source's `packageSourceCredentials`.
+   and remove the source's `packageSourceCredentials` unless they are `%FEED_PAT%`. To check the
+   repository case, keep `%FEED_PAT%` credentials in a `NuGet.Config` beside the project instead:
+   the restore logs a 401 warning first, then asks the plugin.
 2. Clear `NUGET_PLUGIN_PATHS` and `NuGetPackageSourceCredentials_*` if set.
 3. `where.exe nuget-plugin-tiresias` finds it next to `tir`. Run on its own, it explains itself.
 4. In a project using the feed: `dotnet nuget locals http-cache --clear`, then
