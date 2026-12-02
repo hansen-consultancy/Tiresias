@@ -14,6 +14,17 @@ public class StableTirTests
         Assert.That(Layout.Tir("0.6.0"), Is.EqualTo(@"C:\Users\u\AppData\Local\Tiresias\tir\0.6.0\tir.exe"));
     }
 
+    [TestCase(@"C:\Users\u\AppData\Local\Tiresias\bin\nuget-plugin-tiresias.exe", "nuget-plugin-tiresias.exe", true)]
+    [TestCase(@"c:\users\u\appdata\local\tiresias\BIN\TIR.EXE", "tir.exe", true)]
+    [TestCase(@"C:\Users\u\AppData\Local\Tiresias\bin\tir.exe", "nuget-plugin-tiresias.exe", false)]
+    [TestCase(@"C:\Users\u\AppData\Local\Tiresias\tir\0.6.0\nuget-plugin-tiresias.exe", "nuget-plugin-tiresias.exe", false)]
+    [TestCase(@"C:\Temp\bin\nuget-plugin-tiresias.exe", "nuget-plugin-tiresias.exe", false)]
+    [TestCase(@"C:\Users\u\AppData\Local\Tiresias\bin\dotnet.exe", "dotnet.exe", false)]
+    public void Only_the_helpers_own_shim_in_bin_counts_as_its_shim(string image, string helper, bool expected)
+    {
+        Assert.That(Layout.IsShim(image, helper), Is.EqualTo(expected));
+    }
+
     [Test]
     public void Every_copy_but_the_running_version_is_stale_half_done_ones_too()
     {

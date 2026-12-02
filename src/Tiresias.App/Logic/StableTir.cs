@@ -12,7 +12,14 @@ public sealed record StableTir(string Root)
 {
     public string Bin => Root + @"\bin";
 
-    public string Shim => Bin + @"\tir.exe";
+    public string Shim => ShimFor("tir.exe");
+
+    public string ShimFor(string name) => Bin + @"\" + name;
+
+    /// <summary>Whether <paramref name="image"/> is the shim PATH runs <paramref name="name"/> through, by path alone.</summary>
+    public bool IsShim(string image, string name) =>
+        TirShim.Names.Contains(name, StringComparer.OrdinalIgnoreCase)
+        && string.Equals(image, ShimFor(name), StringComparison.OrdinalIgnoreCase);
 
     public string Pointer => Bin + @"\" + TirShim.PointerFile;
 

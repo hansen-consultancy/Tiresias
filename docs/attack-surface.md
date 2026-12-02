@@ -63,6 +63,24 @@ marketplace publisher id, so trusting a publisher doesn't cover them. Last updat
 folder's creation time, Firefox's `updateDate`, or the manifest's write time. The same extension in
 two profiles is one item.
 
+**Who put a browser extension there, and leftovers, are read too.** A Chromium profile's `Secure
+Preferences` and `Preferences` record each extension's `location`: a part of the browser itself
+(component, 5 and 10, such as Edge's *relevant text changes*) never shows on its extensions page and
+can't be removed on its own, which is why a user can't find one there; one an administrator's
+policy installed (7, 9) only the administrator removes; one another program added (the registry, a
+preferences file, the command line, 2, 3, 6, 8) or the browser installed by default
+(`was_installed_by_default`) is removable on the extensions page. An unpacked one loaded from an
+installed program's folder (Program Files, the user's local `Programs`), as Opera GX loads its own
+features, is a part of the browser too. A packed extension's folder that no profile's preferences
+name is a leftover the browser didn't clean up. VS Code and its forks keep their extensions in the
+user profile (`~\.vscode\extensions`), which uninstalling them leaves behind: when the editor's
+program isn't in its usual install folder, an uninstall entry's `InstallLocation` or a folder on
+`PATH`, its extensions are leftovers, each at its `relativeLocation` folder. None of these, nor a
+part of the browser or a policy's extension, is a finding, since there is nothing for the user to
+remove from the host; the Installed list marks them (**Built in**, **Policy**, **Left behind**),
+says why in the details, and offers to move a leftover's folder, or all of an editor's at once, to
+the Recycle Bin after asking. `tir doctor --surface` notes them after each extension's line.
+
 **JetBrains and Notepad++ plugins are read** too (#107). For each JetBrains IDE (IntelliJ IDEA,
 Rider, PyCharm, WebStorm, GoLand, CLion, PhpStorm, DataGrip, RubyMine, RustRover, DataSpell), only
 its newest settings folder under `%APPDATA%\JetBrains` counts, since an upgrade leaves the old one
@@ -267,7 +285,7 @@ findings use phase 2's dismissals, a reason kept per finding, with two additions
 - Trust hides only the findings that say an item is unused, idle at log-on, old or from an
   unverified publisher. Blocked, unsigned, broken-entry and vulnerability findings are never
   hidden by it. **Trust *publisher*** sits beside **Dismiss** on a finding whose items all share
-  one publisher, and in the Installed panel for a program with a valid signature. Home's
+  one publisher, and in the Installed panel for a program with a valid signature or an extension with a marketplace publisher id. Home's
   **Dismissed** lists each trusted publisher, with the findings it hides and **Stop trusting**,
   even when it hides none; the Installed panel offers **Stop trusting** too.
 - `dismissals.json` is version 2: it adds `publishers` and the item fields. A version-1 file is
@@ -454,7 +472,7 @@ status `ok`, so it sorts last and doesn't count for the badge; all of them are o
 page is built too: every entry of the installed-apps list once (Windows Installer entries
 included), for you or for everyone, its last opening or why its use is unknown (works in the
 background, not recorded), and the credentials its folder's programs used in 90 days; unused
-first, longest unused first. Two columns (program with the icon its entry names, last opened) fit any width; an icon is read
+first, longest unused first. Three columns (program with the icon its entry names, publisher, last opened) fit any width; an icon is read
 from a local file only, never a network path; selecting one shows
 the rest below the list, and a search box matches every word against name, version, folder and
 services. The selected program's panel also shows the publisher its entry claims and who signed
@@ -471,7 +489,16 @@ with its host, publisher, last update and what its host reached in 90 days, thos
 reached most first; each global tool from the day's listing with its manager, and the summary says
 when it was listed. The search box matches them the same way. They have no signature, icon or
 folder of their own there. **Search online...** opens the browser with a web search for the name and version, on
-the user's click only; Tiresias itself sends nothing. Uninstalling goes through Settings, Apps, Installed apps
+the user's click only; Tiresias itself sends nothing. Every value in the panel can be selected, and
+**Copy details** copies them all as text, since the window is kept out of screenshots (other pages
+show secret values). Each item says where it lives (an extension's own folder, with **Show in
+Explorer**) and how to remove it, or why it can't be: its manager's command, Settings, its host's
+extensions page or command, or nothing for a part of the browser. A global tool the online lookups
+checked has **Open on OSV.dev**, OSV.dev's list of advisories for that package, so the user can check
+the answer. A **Publisher** column shows each item's publisher with its trust: a shield for one the
+user trusts, a check for a valid signature's or an extension's marketplace publisher not trusted
+yet, nothing for a name that is only claimed; the **Publisher** picker keeps one of the three, and
+an extension's marketplace publisher can be trusted from the panel as from its finding. Uninstalling goes through Settings, Apps, Installed apps
 (`UninstallApp`), except for what a package manager installed:
 **Package fixes are built** (#106). The day's listing of global tools also runs
 `winget list --source winget`, so it knows each winget program's package id and any newer version

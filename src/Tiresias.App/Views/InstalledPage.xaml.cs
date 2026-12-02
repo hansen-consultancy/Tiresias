@@ -49,6 +49,45 @@ public partial class InstalledPage : UserControl
         if (DataContext is InstalledViewModel { Selected: { } row })
             Desktop.Open(InstalledDetails.SearchOnline(row.Name, row.Version).AbsoluteUri);
     }
+
+    void OnOsv(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is InstalledViewModel { Selected.Osv: { } page })
+            Desktop.Open(page.AbsoluteUri);
+    }
+
+    void OnCopy(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not InstalledViewModel { Selected: not null } model)
+            return;
+        try
+        {
+            Clipboard.SetText(model.DetailsText());
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            // Another program has the clipboard open; the user can press again.
+            AppLog.Error(ex, "copying the installed details");
+        }
+    }
+
+    void OnReveal(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is InstalledViewModel { Selected.Extension.Folder: { } folder })
+            Desktop.Reveal(folder);
+    }
+
+    async void OnRecycle(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is InstalledViewModel { Selected.Extension.Folder: { } folder } model)
+            await model.RecycleAsync(Window.GetWindow(this), folder);
+    }
+
+    async void OnCleanUp(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is InstalledViewModel { CleanUpFolder: { } folder } model)
+            await model.RecycleAsync(Window.GetWindow(this), folder);
+    }
 }
 
 /// <param name="ShortUse">The list's column: a date or a few words.</param>
@@ -61,10 +100,42 @@ public partial class InstalledPage : UserControl
 /// <param name="Tool">The global tool it is, which the online lookups ask about; <c>null</c> for a program or an extension.</param>
 /// <param name="Update">Its manager's update, when it knows a newer version (<see cref="PackageActions"/>).</param>
 /// <param name="Uninstall">Its manager's uninstall, when its manager is known.</param>
+/// <param name="Removal">How to remove it, or why it can't be, in words.</param>
+/// <param name="Verified">Its checked publisher (a valid signature's, an extension's marketplace's), which trust is given to; <c>null</c> for none.</param>
+/// <param name="Trust">Whether the user trusts <paramref name="Verified"/>, for the list's Publisher column and picker.</param>
+/// <param name="Extension">The extension it is; <c>null</c> for a program or a tool.</param>
 public sealed record InstalledRow(string Name, string Version, string For, string ShortUse, string Use, string Reached, string Folder, ImageSource? Icon,
     string Publisher, string? ProgramFile, string InstalledOn, bool IsNew, ProgramMark Mark, GlobalTool? Tool = null, PackageFix? Update = null,
-    PackageFix? Uninstall = null)
+    PackageFix? Uninstall = null, string Removal = "", Publisher? Verified = null, PublisherTrust Trust = PublisherTrust.Unverified,
+    InstalledExtension? Extension = null)
 {
+    /// <summary>Who put an extension there, or that it is a leftover; empty for a program or a tool, which hides the line.</summary>
+    public string Source => Extension is { } e && InstalledDetails.Source(e) is var (key, argument) ? Text.Format(key, argument) : "";
+
+    public Visibility SourceVisibility => Extension is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Built in, Policy or Left behind beside an extension's name; empty hides it.</summary>
+    public string Badge => Extension is { } e && InstalledDetails.Badge(e) is { } key ? Text.Get(key) : "";
+
+    public Visibility BadgeVisibility => Badge.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>OSV.dev's page for a global tool, to check the lookup's answer; <c>null</c> hides its button.</summary>
+    public Uri? Osv => Tool is { } tool ? InstalledDetails.OsvPage(tool) : null;
+
+    public Visibility OsvVisibility => Osv is null ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility RevealVisibility => Extension?.Folder is { } folder && (Directory.Exists(folder) || File.Exists(folder)) ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>A leftover's own folder can go to the Recycle Bin.</summary>
+    public Visibility RecycleVisibility => Extension is { Leftover: not ExtensionLeftover.None, Folder: { } folder } && Directory.Exists(folder)
+        ? Visibility.Visible : Visibility.Collapsed;
+
+    public string TrustTip => Text.Get(InstalledTrust.Tip(Trust));
+
+    public Visibility TrustedVisibility => Trust == PublisherTrust.Trusted ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility VerifiedVisibility => Trust == PublisherTrust.Verified ? Visibility.Visible : Visibility.Collapsed;
+
     public string UpdateLabel => Update is null ? "" : PackageActions.Target(Update) is { } version
         ? Text.Format(PackageActions.Ask(Update).Button, version) : Text.Get(PackageActions.Ask(Update).Button);
 
@@ -74,7 +145,7 @@ public sealed record InstalledRow(string Name, string Version, string For, strin
 
     public Visibility UninstallVisibility => Uninstall is null ? Visibility.Collapsed : Visibility.Visible;
 
-    public string Spoken => string.Join(". ", new[] { Name, IsNew ? NewTip : null, MarkTip(Mark), Use }.OfType<string>());
+    public string Spoken => string.Join(". ", new[] { Name, IsNew ? NewTip : null, MarkTip(Mark), Badge.Length > 0 ? Badge : null, TrustTip, Use }.OfType<string>());
 
     public static string NewTip => Text.Format("Installed_ShowNew", InstalledFilter.NewDays);
 
@@ -114,6 +185,19 @@ public sealed partial class InstalledViewModel : ObservableObject
         new(Text.Get("Installed_ShowTools"), InstalledView.Tools),
     ];
 
+    public IReadOnlyList<Choice<PublisherFilter>> PublisherFilters { get; } =
+    [
+        new(Text.Get("Installed_PublisherAll"), PublisherFilter.All),
+        new(Text.Get("Installed_PublisherTrusted"), PublisherFilter.Trusted),
+        new(Text.Get("Installed_PublisherVerified"), PublisherFilter.Verified),
+        new(Text.Get("Installed_PublisherUnverified"), PublisherFilter.Unverified),
+    ];
+
+    [ObservableProperty]
+    public partial PublisherFilter PublisherView { get; set; }
+
+    partial void OnPublisherViewChanged(PublisherFilter value) => Apply();
+
     IReadOnlyList<AddOn> extensions = [], tools = [];
 
     /// <summary>What winget installed, from the day's listing, to match programs against.</summary>
@@ -130,6 +214,60 @@ public sealed partial class InstalledViewModel : ObservableObject
         if (!outcome.Done)
             AskWindow.Tell(owner, null, outcome.Message);
         await LoadAsync();
+    }
+
+    /// <summary>
+    /// Moves a leftover's folder, or all of a host's at once, to the Recycle Bin once the user agrees,
+    /// then lists everything again. Nothing loads it, and the Recycle Bin gives it back.
+    /// </summary>
+    public async Task RecycleAsync(Window? owner, string folder)
+    {
+        if (!AskWindow.Confirm(owner, Text.Get("Installed_RecycleHeading"), Text.Format("Installed_RecycleBody", folder), Text.Get("Installed_RecycleAction")))
+            return;
+        if (!await Task.Run(() => Desktop.Recycle(folder)))
+            AskWindow.Tell(owner, null, Text.Format("Installed_RecycleFailed", folder));
+        await LoadAsync();
+    }
+
+    /// <summary>The folder that holds every leftover of the selected one's host; <c>null</c> hides Clean up.</summary>
+    public string? CleanUpFolder { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CleanUpVisibility))]
+    public partial string CleanUpLabel { get; set; } = "";
+
+    public Visibility CleanUpVisibility => CleanUpLabel.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    void ShowCleanUp(InstalledRow? row)
+    {
+        List<InstalledExtension> leftovers = row?.Extension is { Leftover: ExtensionLeftover.HostMissing } selected
+            ? extensions.Select(a => a.Extension).OfType<InstalledExtension>().Where(e => e.Leftover == ExtensionLeftover.HostMissing && e.Host == selected.Host).ToList()
+            : [];
+        CleanUpFolder = leftovers.Count > 1 ? InstalledDetails.LeftoverRoot(leftovers) : null;
+        CleanUpLabel = CleanUpFolder is null ? "" : Text.Format("Installed_CleanUp", leftovers.Count, row!.Extension!.Host.Name);
+    }
+
+    /// <summary>The details panel as text for the clipboard, each value under the caption the panel shows.</summary>
+    public string DetailsText()
+    {
+        if (Selected is not { } row)
+            return "";
+        return InstalledDetails.Copy(row.Name,
+        [
+            (Text.Get("Installed_ColVersion"), row.Version),
+            (Text.Get("Installed_ColFor"), row.For),
+            (Text.Get("Installed_ColSource"), row.Source),
+            (Text.Get("Installed_ColInstalledOn"), row.InstalledOn),
+            (Text.Get("Installed_ColUse"), row.Use),
+            (Text.Get("Installed_ColReached"), row.Reached),
+            (Text.Get("Installed_ColFolder"), row.Folder),
+            (Text.Get("Installed_ColPublisher"), row.Publisher),
+            (Text.Get("Installed_ColSigner"), Signer),
+            (Text.Get("Installed_ColTrust"), Trust),
+            (Text.Get("Installed_ColOnline"), Online),
+            (Text.Get("Installed_ColOsv"), row.Osv?.AbsoluteUri ?? ""),
+            (Text.Get("Installed_ColRemove"), row.Removal),
+        ]);
     }
 
     /// <summary>When the global tools were listed; <c>null</c> until read.</summary>
@@ -207,6 +345,8 @@ public sealed partial class InstalledViewModel : ObservableObject
             AppLog.Error(e, "saving a trusted publisher");
         }
         ShowTrust(current);
+        // The Publisher column and picker follow.
+        Apply();
     }
 
     /// <summary>The online lookups' saved answers, read with the list; <c>null</c> while they are off.</summary>
@@ -268,10 +408,12 @@ public sealed partial class InstalledViewModel : ObservableObject
     async partial void OnSelectedChanged(InstalledRow? value)
     {
         ShowOnline(value);
+        ShowCleanUp(value);
         if (value?.ProgramFile is not { } file)
         {
             Signer = Text.Get("Installed_SignerUnknown");
-            ShowTrust(null);
+            // An extension's marketplace publisher can be trusted as its findings' can.
+            ShowTrust(value?.Verified);
             return;
         }
         if (!signatures.TryGetValue(file, out var signature))
@@ -359,22 +501,27 @@ public sealed partial class InstalledViewModel : ObservableObject
     {
         var selected = Selected?.Name;
         Rows.Clear();
+        var dismissals = DismissalStore.Load();
         if (View is InstalledView.Extensions or InstalledView.Tools)
         {
             var list = View == InstalledView.Extensions ? extensions : tools;
-            foreach (var addOn in InstalledAddOns.Filter(list, Search))
-                Rows.Add(Row(addOn));
+            foreach (var row in InstalledAddOns.Filter(list, Search).Select(a => Row(a, dismissals)).Where(r => InstalledTrust.Keeps(PublisherView, r.Trust)))
+                Rows.Add(row);
             Selected = Rows.FirstOrDefault(r => r.Name == selected);
             IsEmpty = Rows.Count == 0;
             Summary = View == InstalledView.Extensions
                 ? Text.Format("Installed_SummaryExtensions", extensions.Count, extensions.Count(e => e.Reached.Count > 0))
+                    + (extensions.Count(e => e.Extension?.Leftover is not (null or ExtensionLeftover.None)) is > 0 and var left
+                        ? ", " + Text.Format("Installed_SummaryLeftovers", left) : "")
                 : toolsListed is { } listed ? Text.Format("Installed_SummaryTools", tools.Count, listed.ToLocalTime().ToString("g", CultureInfo.CurrentCulture))
                 : Text.Get("Installed_Loading");
             return;
         }
         var today = DateOnly.FromDateTime(DateTime.Today);
-        foreach (var program in InstalledFilter.Apply(all, Search, View, today, Mark))
-            Rows.Add(Row(program, program.Entry.Icon is { } icon ? icons.GetValueOrDefault(icon) : null, today));
+        foreach (var row in InstalledFilter.Apply(all, Search, View, today, Mark)
+                     .Select(p => Row(p, p.Entry.Icon is { } icon ? icons.GetValueOrDefault(icon) : null, today, dismissals))
+                     .Where(r => InstalledTrust.Keeps(PublisherView, r.Trust)))
+            Rows.Add(row);
         Selected = Rows.FirstOrDefault(r => r.Name == selected);
         IsEmpty = Rows.Count == 0;
         Summary = Text.Format("Installed_Summary", all.Count, all.Count(p => p.Use == ProgramUse.Unused))
@@ -382,7 +529,7 @@ public sealed partial class InstalledViewModel : ObservableObject
             + ", " + Text.Format("Installed_SummaryNew", all.Count(p => InstalledFilter.IsNew(p.Entry, today)), InstalledFilter.NewDays);
     }
 
-    InstalledRow Row(InstalledProgram program, ImageSource? icon, DateOnly today)
+    InstalledRow Row(InstalledProgram program, ImageSource? icon, DateOnly today, Dismissals dismissals)
     {
         var date = program.LastOpened?.ToLocalTime().ToString("d", CultureInfo.CurrentCulture);
         var shortUse = program.Use switch
@@ -393,25 +540,32 @@ public sealed partial class InstalledViewModel : ObservableObject
             _ => date ?? Text.Get("Installed_ShortRecentNoRun"),
         };
         var (update, uninstall) = PackageActions.For(program.Entry, winget, managed);
+        var verified = program.Entry.ProgramFile is { } file && signatures.TryGetValue(file, out var signature) && signature.Valid == true ? signature.Publisher : null;
         return new(program.Entry.Name, program.Entry.Version ?? "", Text.Get(program.Entry.Machine ? "Installed_ForEveryone" : "Installed_ForYou"),
             shortUse, UseText(program), program.Reached.Count > 0 ? string.Join(", ", program.Reached) : Text.Get("Installed_ReachedNone"),
             program.Entry.Folder ?? Text.Get("Installed_FolderUnknown"), icon, program.Entry.Publisher ?? Text.Get("Installed_PublisherUnknown"),
             program.Entry.ProgramFile,
             program.Entry.InstalledOn?.ToString("d", CultureInfo.CurrentCulture) ?? Text.Get("Installed_InstalledOnUnknown"),
-            InstalledFilter.IsNew(program.Entry, today), InstalledFilter.Mark(program.Entry, Mark), Update: update, Uninstall: uninstall);
+            InstalledFilter.IsNew(program.Entry, today), InstalledFilter.Mark(program.Entry, Mark), Update: update, Uninstall: uninstall,
+            Removal: Words(InstalledDetails.Removal(program.Entry, uninstall, managed)), Verified: verified, Trust: InstalledTrust.Of(verified, dismissals));
     }
 
+    static string Words((string Key, string[] Arguments) text) => text.Arguments.Length == 0 ? Text.Get(text.Key) : Text.Format(text.Key, text.Arguments);
+
     /// <summary>An extension or tool: no file, signature, icon or install date of its own here; "For" names its host or manager.</summary>
-    static InstalledRow Row(AddOn addOn)
+    static InstalledRow Row(AddOn addOn, Dismissals dismissals)
     {
         var updated = addOn.Updated?.ToLocalTime().ToString("d", CultureInfo.CurrentCulture);
         var (update, uninstall) = addOn.Tool is { } tool ? PackageActions.For(tool) : (null, null);
+        var removal = addOn.Extension is { } extension ? InstalledDetails.Removal(extension)
+            : addOn.Tool is { } listed ? InstalledDetails.Removal(listed, uninstall) : (Key: "Installed_RemoveSettings", Arguments: Array.Empty<string>());
         return new(addOn.Name, addOn.Version ?? "", addOn.In,
             updated is null ? Text.Get("Installed_ShortUpdatedUnknown") : Text.Format("Installed_ShortUpdated", updated),
             updated is null ? Text.Get("Installed_UseAddOnUnknown") : Text.Format("Installed_UseAddOn", updated),
             addOn.Reached.Count > 0 ? string.Join(", ", addOn.Reached) : Text.Get("Installed_ReachedNone"),
-            Text.Get("Installed_FolderUnknown"), null, addOn.Publisher ?? Text.Get("Installed_PublisherUnknown"), null,
-            Text.Get("Installed_InstalledOnUnknown"), false, ProgramMark.None, addOn.Tool, update, uninstall);
+            addOn.Extension?.Folder ?? Text.Get("Installed_FolderUnknown"), null, addOn.Publisher ?? Text.Get("Installed_PublisherUnknown"), null,
+            Text.Get("Installed_InstalledOnUnknown"), false, ProgramMark.None, addOn.Tool, update, uninstall,
+            Words(removal), addOn.Verified, InstalledTrust.Of(addOn.Verified, dismissals), addOn.Extension);
     }
 
     static string UseText(InstalledProgram program)

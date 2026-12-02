@@ -13,10 +13,47 @@ public sealed record ExtensionHost(string Name, string Executable, string? Cli, 
 /// <param name="Updated">When it was installed or last updated on this machine, or <c>null</c> when not recorded.</param>
 /// <param name="PublisherId">The marketplace's id for <paramref name="Publisher"/>, which trust is given to; <c>null</c> when not recorded.</param>
 /// <param name="Name">Its display name, where <paramref name="Id"/> doesn't say what it is (a browser's 32-letter id, a GUID); <c>null</c> otherwise.</param>
+/// <param name="Folder">Where it lives on disk (a profile's version folder, the host's extension folder); <c>null</c> when not known.</param>
+/// <param name="Source">Who put it there, as its host records it.</param>
+/// <param name="Leftover">Whether it is only a folder its host no longer loads.</param>
 public sealed record InstalledExtension(ExtensionHost Host, string Id, string? Version, string? Publisher, DateTimeOffset? Updated, string? PublisherId = null,
-    string? Name = null)
+    string? Name = null, string? Folder = null, ExtensionSource Source = ExtensionSource.User, ExtensionLeftover Leftover = ExtensionLeftover.None)
 {
     public string Label => Name is null ? Id : $"{Name} ({Id})";
+
+    /// <summary>The user can remove it in its host: not a part of the host, not set by an administrator's policy, not a leftover.</summary>
+    public bool Removable => Source is not (ExtensionSource.Component or ExtensionSource.Policy) && Leftover == ExtensionLeftover.None;
+}
+
+/// <summary>Who put an extension in its host, from the host's own record of it (a Chromium profile's preferences).</summary>
+public enum ExtensionSource
+{
+    /// <summary>The user, from a store, a file or a folder; also any host that records nothing else.</summary>
+    User,
+
+    /// <summary>Installed with the browser by default; the user can remove it like their own.</summary>
+    Bundled,
+
+    /// <summary>A part of the browser itself: not on its extensions page, removed only with the browser.</summary>
+    Component,
+
+    /// <summary>Another program on the PC added it (the registry, a preferences file, the command that starts the browser).</summary>
+    OtherProgram,
+
+    /// <summary>An administrator's policy installed it; only the administrator can remove it.</summary>
+    Policy,
+}
+
+/// <summary>Why an extension's folder is on disk although its host doesn't load it.</summary>
+public enum ExtensionLeftover
+{
+    None,
+
+    /// <summary>Its host is no longer installed: uninstalling VS Code keeps <c>~\.vscode\extensions</c>.</summary>
+    HostMissing,
+
+    /// <summary>Its host is installed but no profile records it: a folder the browser didn't clean up.</summary>
+    Unlisted,
 }
 
 /// <summary>A program Windows starts at log-on.</summary>
@@ -142,7 +179,8 @@ public static partial class Doctor
                 StringComparer.OrdinalIgnoreCase);
         var doubted = extensions
             .Select(e => (Extension: e, Reasons: Reasons(e, now), Reach: services.GetValueOrDefault(e.Host.Executable) ?? []))
-            .Where(x => x.Reasons.Count > 0 && x.Reach.Length > 0 && (x.Extension.Host.Cli is null || RemoveExtension.IsSafeId(x.Extension.Id)))
+            // A part of the browser, a policy's or a leftover can't be removed by the user: no finding to act on.
+            .Where(x => x.Extension.Removable && x.Reasons.Count > 0 && x.Reach.Length > 0 && (x.Extension.Host.Cli is null || RemoveExtension.IsSafeId(x.Extension.Id)))
             .OrderByDescending(x => x.Reach.Length).ThenBy(x => x.Extension.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var (extension, reasons, reach) in doubted)
             yield return new($"{extension.Name ?? extension.Id} in {extension.Host.Name} ({string.Join(", ", reasons)})", DoctorStatus.Warn,
@@ -298,7 +336,8 @@ public static partial class Doctor
     /// anything from the extension itself. Installed from a file, or with metadata but no publisher id,
     /// is an unknown publisher; without metadata at all (older hosts) the id's prefix stands for it.
     /// </summary>
-    public static IEnumerable<InstalledExtension> Extensions(ExtensionHost host, string? json)
+    /// <param name="folder">The folder holding <c>extensions.json</c>: each extension's own folder is its <c>relativeLocation</c> there.</param>
+    public static IEnumerable<InstalledExtension> Extensions(ExtensionHost host, string? json, string? folder = null)
     {
         JsonDocument document;
         try
@@ -333,7 +372,10 @@ public static partial class Doctor
                         && ms >= 0 && ms <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
                         updated = DateTimeOffset.FromUnixTimeMilliseconds(ms);
                 }
-                found.Add(new(host, id, Text(item, "version"), publisher, updated, publisher is null ? null : publisherId));
+                // The relative location comes from a file any program can write: one plain folder name only.
+                var own = folder is not null && Text(item, "relativeLocation") is { Length: > 0 } relative && relative is not ("." or "..")
+                    && relative.IndexOfAny(['\\', '/', ':', '\0']) < 0 ? Path.Combine(folder, relative) : null;
+                found.Add(new(host, id, Text(item, "version"), publisher, updated, publisher is null ? null : publisherId, Folder: own));
             }
             return found;
         }
