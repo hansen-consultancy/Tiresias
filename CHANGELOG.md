@@ -8,6 +8,14 @@ its section below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **NuGet finds the Tiresias credential plugin again.** Since 0.6.0, `nuget-plugin-tiresias.exe`
+  was no longer on your PATH, so `dotnet restore` and your IDE never asked Tiresias for a feed's
+  token and got 401 from the feed. The app now puts it back in `%LOCALAPPDATA%\Tiresias\bin` at
+  its next start; open a new terminal, or restart Visual Studio or Rider, once after updating.
+  Consent prompts from `tir` now also name the program that ran it, not `tir` itself.
+
 ## [0.7.1] - 2026-12-01
 
 ### Fixed
