@@ -157,8 +157,11 @@ service's grants, and the activity log records each request.
     repository's `NuGet.Config` that teammates and CI fill from their own variable: NuGet sends the
     unexpanded `%NAME%`, gets a 401 (logged as a warning), and then asks the plugin.
   - The plugin answers only for https sources on the mapped host and port: the source itself, or
-    anything under the folder its service index is in. Everything else is **NotFound**, so NuGet
-    carries on with its other providers.
+    anything under the folder its service index is in, such as the publish endpoint `dotnet nuget
+    push` asks for (`https://nuget.pkg.github.com/<owner>/` for `.../<owner>/index.json`). Paths
+    match case-sensitively and by whole segment; where the source itself isn't asked and two
+    mappings both fit, neither answers. Everything else is **NotFound**, so NuGet carries on with
+    its other providers, and the app's `app.log` notes the URL no mapping answered.
   - A retry (the feed refused the last answer) gets no value, only a message saying which
     variable to reseal.
   - The mapping is sealed with the variables, so nothing can quietly point a token at another host.

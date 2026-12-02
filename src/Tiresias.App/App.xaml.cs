@@ -864,7 +864,11 @@ public partial class App : Application
         var snapshot = await Task.Run(() => EnvironmentStore.ReadForDelivery(hello), ct);
         var environment = snapshot.Environment;
         if (nugetAllowed.Match(environment, uri) is not { } source)
+        {
+            // NuGet carries on with its other providers, often to a bare 401: say why here.
+            AppLog.Info($"nuget: no single mapped feed answers for {uri.GetLeftPart(UriPartial.Path)} (asked by {program.Program})");
             return new(true, Approved: false);
+        }
         if (environment.Global.FirstOrDefault(v => string.Equals(v.Name, source.Variable, StringComparison.OrdinalIgnoreCase)) is not { } variable)
         {
             host.RecordNuGet(NuGetOutcome.NotSealed, program.Program, program.ProcessId, source.Source, source.Variable);
