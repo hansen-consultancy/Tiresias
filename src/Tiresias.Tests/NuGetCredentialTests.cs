@@ -15,9 +15,13 @@ public class NuGetCredentialTests
 
     [TestCase(Feed, true)]
     [TestCase("https://PKGS.dev.azure.com:443/example/_packaging/shop/nuget/v3/index.json", true)]
-    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/index.json/", false)]
-    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/other-index.json", false)]
-    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/flat2/newtonsoft.json/index.json", false)]
+    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/index.json/", true)]
+    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/other-index.json", true)]
+    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/flat2/newtonsoft.json/index.json", true)]
+    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3", true)]
+    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v2", false)]
+    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3-evil/index.json", false)]
+    [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/V3/index.json", false)]
     [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/index.json?view=preview", false)]
     [TestCase("https://pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/index.json#preview", false)]
     [TestCase("https://reader@pkgs.dev.azure.com/example/_packaging/shop/nuget/v3/index.json", false)]
@@ -29,6 +33,38 @@ public class NuGetCredentialTests
     [TestCase("https://api.nuget.org/v3/index.json", false)]
     public void Credentials_are_available_only_for_the_configured_package_source(string uri, bool answered) =>
         Assert.That(Mapped.NuGetSourceFor(new Uri(uri))?.Variable, answered ? Is.EqualTo("AZDO_PAT") : Is.Null);
+
+    // dotnet nuget push asks for the publish endpoint the service index names, not the source (#200).
+    [TestCase("https://nuget.pkg.github.com/example/index.json", true)]
+    [TestCase("https://nuget.pkg.github.com/example/", true)]
+    [TestCase("https://nuget.pkg.github.com/example", true)]
+    [TestCase("https://nuget.pkg.github.com/example/v3/package/shop/index.json", true)]
+    [TestCase("https://nuget.pkg.github.com/example-evil/", false)]
+    [TestCase("https://nuget.pkg.github.com/examplex", false)]
+    [TestCase("https://nuget.pkg.github.com/Example/", false)]
+    [TestCase("https://nuget.pkg.github.com/", false)]
+    [TestCase("https://nuget.pkg.github.com/example/../other/", false)]
+    [TestCase("https://nuget.pkg.github.com:8443/example/", false)]
+    [TestCase("http://nuget.pkg.github.com/example/", false)]
+    [TestCase("https://nuget.pkg.github.com/example/?x=1", false)]
+    public void A_push_to_the_publish_endpoint_under_the_service_index_is_answered(string uri, bool answered)
+    {
+        var github = SealedEnvironment.Empty.WithNuGetSource(new("https://nuget.pkg.github.com/example/index.json", "GH_TOKEN", "reader"));
+        Assert.That(github.NuGetSourceFor(new Uri(uri))?.Variable, answered ? Is.EqualTo("GH_TOKEN") : Is.Null);
+    }
+
+    [Test]
+    public void The_source_itself_beats_an_enclosing_feed_and_two_enclosing_feeds_answer_neither()
+    {
+        var outer = new NuGetSource("https://feeds.example/team/index.json", "OUTER", "reader");
+        var inner = new NuGetSource("https://feeds.example/team/shop/index.json", "INNER", "reader");
+        var feeds = SealedEnvironment.Empty.WithNuGetSource(outer).WithNuGetSource(inner);
+
+        Assert.That(feeds.NuGetSourceFor(new Uri(inner.Source)), Is.EqualTo(inner));
+        Assert.That(feeds.NuGetSourceFor(new Uri(outer.Source)), Is.EqualTo(outer));
+        Assert.That(feeds.NuGetSourceFor(new Uri("https://feeds.example/team/other/")), Is.EqualTo(outer));
+        Assert.That(feeds.NuGetSourceFor(new Uri("https://feeds.example/team/shop/")), Is.Null);
+    }
 
     [Test]
     public void Feed_paths_remain_distinct_and_duplicate_mappings_cannot_choose_a_credential()

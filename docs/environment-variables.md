@@ -1,6 +1,6 @@
 # Environment variables
 
-**Status:** built: the store with folder sets, **Protect** / **Put back**, `tir env`, `tir run`,
+**Status:** built: the store with folder sets, **Protect** / **Put back**, `tir env`, `tir run`, `tir env get`,
 the PowerShell hook with consent once per terminal, the **Environment variables** window, the
 status check, placeholder delivery and the NuGet credential plugin.
 
@@ -139,6 +139,37 @@ service's grants, and the activity log records each request.
   offers to seal). The token is read once to seal it and never shown. `tir doctor` and the status
   page find these, and the status page's **Seal token...** does the same after a yes.
 
+### For a program that is already running
+
+A program that `tir run` can't start, because something else starts it and it keeps running (a
+desktop app's extension, a long-running service), asks for a placeholder itself:
+
+```powershell
+tir env get LLM_KEY            # LLM_BASE_URL=http://127.0.0.1:7781/svc/llm, LLM_KEY=tirph_...
+tir env get LLM_KEY --json     # {"variables":{...},"expiresAt":"2026-12-02T17:00:00.0000000+00:00"}
+```
+
+The program runs it once, keeps the two values in memory, sends its requests to the base URL with
+the placeholder as its `Authorization: Bearer` key, and runs it again when the broker answers 401
+or the expiry has passed.
+
+- **Placeholders only.** The variable must be handed out as a placeholder
+  (`tir env placeholder add`). One handed out as its value is refused: printing it would put the
+  key in the program's hands, its logs and anything it passes it to, past every check Tiresias
+  makes. The real key stays with the broker.
+- **Needs the app.** The consent dialog names the program that ran `tir`, its parent process,
+  never anything `tir` says. **Allow for this session** covers that program, that variable and the
+  delivery shown (folder, service, address) until Tiresias locks; a change to the delivery, or a
+  block on the program, asks again. The working directory picks folder sets, as for `tir run`.
+- **Lifetime.** At most 10 hours and never past the broker's lease, like any placeholder. All
+  placeholders `tir env get` handed out are revoked when Tiresias locks.
+- **Activity.** Each request is recorded as `tir env get`, with the program, its process id, the
+  variable and the answer (allowed once, for the session, covered by an earlier allow, denied, not
+  sealed, or refused as a value). Never the placeholder.
+- A program that runs `tir` through a shell (`cmd /c tir ...`) is named as that shell, so an
+  allow for the session would cover every program run from that shell's executable. Run `tir`
+  directly.
+
 ### Programs started outside a shell
 
 - **NuGet:** `nuget-plugin-tiresias.exe`, on PATH beside `tir`, speaks NuGet's
@@ -157,8 +188,11 @@ service's grants, and the activity log records each request.
     repository's `NuGet.Config` that teammates and CI fill from their own variable: NuGet sends the
     unexpanded `%NAME%`, gets a 401 (logged as a warning), and then asks the plugin.
   - The plugin answers only for https sources on the mapped host and port: the source itself, or
-    anything under the folder its service index is in. Everything else is **NotFound**, so NuGet
-    carries on with its other providers.
+    anything under the folder its service index is in, such as the publish endpoint `dotnet nuget
+    push` asks for (`https://nuget.pkg.github.com/<owner>/` for `.../<owner>/index.json`). Paths
+    match case-sensitively and by whole segment; where the source itself isn't asked and two
+    mappings both fit, neither answers. Everything else is **NotFound**, so NuGet carries on with
+    its other providers, and the app's `app.log` notes the URL no mapping answered.
   - A retry (the feed refused the last answer) gets no value, only a message saying which
     variable to reseal.
   - The mapping is sealed with the variables, so nothing can quietly point a token at another host.

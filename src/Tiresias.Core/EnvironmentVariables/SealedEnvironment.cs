@@ -122,29 +122,47 @@ public sealed record SealedEnvironment(IReadOnlyList<SealedVariable> Global, IRe
         this with { NuGetSources = [.. NuGetSources.Where(s => !SameSource(s.Source, source))] };
 
     /// <summary>
-    /// NuGet asks its credential provider for the configured package source. Other endpoints,
-    /// including package URLs published by the service index, do not identify that source.
+    /// The mapping NuGet's request for <paramref name="uri"/> falls under: the source itself, or
+    /// failing that, a URL on the same https host and port under the folder its service index is in
+    /// (a push asks for the publish endpoint the index names, such as the folder itself). Paths
+    /// compare case-sensitively by whole segment; when two mappings fit equally, none answers.
     /// </summary>
     public NuGetSource? NuGetSourceFor(Uri uri)
     {
         if (!NuGetSource.IsSupported(uri))
             return null;
-        NuGetSource? match = null;
-        foreach (var mapping in NuGetSources)
+        var (exact, anyExact) = Single(source => SameEndpoint(source, uri));
+        return anyExact ? exact : Single(source => UnderFolder(source, uri)).Match;
+
+        (NuGetSource? Match, bool Found) Single(Func<Uri, bool> fits)
         {
-            if (NuGetSource.ParseUrl(mapping.Source) is not { } source || !SameEndpoint(source, uri))
-                continue;
-            if (match is not null)
-                return null;
-            match = mapping;
+            NuGetSource? match = null;
+            foreach (var mapping in NuGetSources)
+            {
+                if (NuGetSource.ParseUrl(mapping.Source) is not { } source || !fits(source))
+                    continue;
+                if (match is not null)
+                    return (null, true);
+                match = mapping;
+            }
+            return (match, match is not null);
         }
-        return match;
+    }
+
+    static bool UnderFolder(Uri source, Uri uri)
+    {
+        var path = source.AbsolutePath;
+        var folder = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? path[..(path.LastIndexOf('/', StringComparison.Ordinal) + 1)]
+            : path.EndsWith('/', StringComparison.Ordinal) ? path : path + "/";
+        return SameHost(source, uri) && (uri.AbsolutePath + "/").StartsWith(folder, StringComparison.Ordinal);
     }
 
     static bool SameSource(string a, string b) => a == b ||
         (NuGetSource.ParseUrl(a) is { } left && NuGetSource.ParseUrl(b) is { } right && SameEndpoint(left, right));
 
-    static bool SameEndpoint(Uri left, Uri right) => left.Port == right.Port && left.AbsolutePath == right.AbsolutePath
+    static bool SameEndpoint(Uri left, Uri right) => SameHost(left, right) && left.AbsolutePath == right.AbsolutePath;
+
+    static bool SameHost(Uri left, Uri right) => left.Port == right.Port
         && string.Equals(left.IdnHost, right.IdnHost, StringComparison.OrdinalIgnoreCase);
 
     /// <exception cref="ArgumentException">The host isn't one <see cref="GitHost.Normalize"/> takes.</exception>

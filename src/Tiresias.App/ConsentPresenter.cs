@@ -159,6 +159,28 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
         }
     }
 
+    /// <summary>
+    /// <c>tir env get</c>: a running program asking for a placeholder it keeps. <paramref name="program"/>
+    /// is the program that ran <c>tir</c>, which the dialog names and "This wasn't me" blocks.
+    /// </summary>
+    public async Task<ConsentAnswer> AskEnvironmentPlaceholderAsync(string program, int processId, EnvironmentVariableAccess access, CancellationToken ct)
+    {
+        try
+        {
+            return await ShowAsync(new ConsentView(
+                Text.Format("Consent_Get_Heading", System.IO.Path.GetFileNameWithoutExtension(program), access.Name),
+                program,
+                Text.Get("Consent_Get_ListLabel"),
+                [access.Describe()],
+                Text.Get("Consent_Get_Note"),
+                AllowSession: true), new(program, processId), [access.Name], UserSecretsService.ConsentTimeout, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return ConsentAnswer.Deny;
+        }
+    }
+
     /// <summary>A placeholder or <c>tir exec</c> approval asked by <c>tir</c>; <c>tir</c> still asks for Windows Hello afterwards.</summary>
     /// <param name="asker">The program that ran <c>tir</c>, which "This wasn't me" blocks; <paramref name="caller"/> (<c>tir</c> itself) is what the dialog shows.</param>
     public async Task<bool> AskPlaceholderAsync(string title, IReadOnlyList<string> lines, string? caller, Asker asker, CancellationToken ct)

@@ -41,6 +41,12 @@ its section below.
 - **`tir doctor` checks each SQL database's enrolment**: not enrolled or broken fails, a target's
   certificate user, a database the tidy job skips, and a service labelled with another database
   than the one it reaches.
+- **`tir env get NAME` hands a running program a placeholder.** For a program `tir run` can't start,
+  such as a desktop app's extension: it runs `tir env get NAME --json` once, keeps the placeholder
+  and base URL, and asks again after a 401. You allow the program in the app, once or until
+  Tiresias locks, and every request is in the activity log. Only for a variable handed out as a
+  placeholder: it never prints a value, and the placeholders are revoked when Tiresias locks.
+  [For a program that is already running](docs/environment-variables.md#for-a-program-that-is-already-running)
 - **The Installed list says who put an extension there.** A browser extension that is part of the
   browser itself (such as Edge's *relevant text changes*, or Opera GX's own features) is marked
   **Built in** and isn't a finding: it doesn't show on the browser's extensions page and can't be
@@ -76,6 +82,10 @@ its section below.
   token and got 401 from the feed. The app now puts it back in `%LOCALAPPDATA%\Tiresias\bin` at
   its next start; open a new terminal, or restart Visual Studio or Rider, once after updating.
   Consent prompts from `tir` now also name the program that ran it, not `tir` itself.
+- **`dotnet nuget push` gets the feed's token.** A push asks for the feed's publish endpoint (on
+  GitHub Packages, the folder of `index.json`), which Tiresias treated as another feed, so the push
+  got 401 without a prompt. The plugin again answers for anything under the folder of a mapped
+  feed's `index.json`, as documented, and `app.log` notes a request no mapping answers.
 
 ## [0.7.1] - 2026-12-01
 
