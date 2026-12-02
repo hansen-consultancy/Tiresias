@@ -29,7 +29,14 @@
     "source/ShopTray/obj/project.assets.json": "{}",
     "source/ShopTray/bin/Debug/net10.0-windows/ShopTray.exe": "demo",
     "Tools/sync-agent.exe": "demo",
-    "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/notes-helper.exe": "demo"
+    "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/notes-helper.exe": "demo",
+    // Extensions: Cursor was uninstalled, so its two are left behind; Edge has one part of the browser and one the user installed.
+    ".cursor/extensions/extensions.json": "[{\"identifier\": {\"id\": \"acme.formatter\"}, \"version\": \"2.3.0\", \"relativeLocation\": \"acme.formatter-2.3.0\", \"metadata\": {\"installedTimestamp\": 1760000000000, \"source\": \"gallery\", \"publisherId\": \"demo-acme\", \"publisherDisplayName\": \"Acme\"}}, {\"identifier\": {\"id\": \"acme.linter\"}, \"version\": \"1.4.1\", \"relativeLocation\": \"acme.linter-1.4.1\", \"metadata\": {\"installedTimestamp\": 1760000000000, \"source\": \"gallery\", \"publisherId\": \"demo-acme\", \"publisherDisplayName\": \"Acme\"}}]",
+    ".cursor/extensions/acme.formatter-2.3.0/package.json": "{}",
+    ".cursor/extensions/acme.linter-1.4.1/package.json": "{}",
+    "AppData/Local/Microsoft/Edge/User Data/Default/Secure Preferences": "{\"extensions\": {\"settings\": {\"cccccccccccccccccccccccccccccccc\": {\"location\": 10}, \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\": {\"location\": 1}}}}",
+    "AppData/Local/Microsoft/Edge/User Data/Default/Extensions/cccccccccccccccccccccccccccccccc/1.2.0_0/manifest.json": "{\"name\": \"Page Helper\", \"version\": \"1.2.0\", \"manifest_version\": 3, \"update_url\": \"https://edge.microsoft.com/extensionwebstorebase/v1/crx\"}",
+    "AppData/Local/Microsoft/Edge/User Data/Default/Extensions/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/3.1.0_0/manifest.json": "{\"name\": \"Tab Notes\", \"version\": \"3.1.0\", \"manifest_version\": 3, \"update_url\": \"https://edge.microsoft.com/extensionwebstorebase/v1/crx\"}"
   },
   // The Installed page: per-user programs (a demo has no machine-wide ones). VS Code and Docker are
   // in use, Azure Data Studio hasn't been opened in 140 days, ShopTools has no recorded run, and
