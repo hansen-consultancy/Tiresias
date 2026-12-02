@@ -39,6 +39,10 @@ its section below.
   token and got 401 from the feed. The app now puts it back in `%LOCALAPPDATA%\Tiresias\bin` at
   its next start; open a new terminal, or restart Visual Studio or Rider, once after updating.
   Consent prompts from `tir` now also name the program that ran it, not `tir` itself.
+- **`dotnet nuget push` gets the feed's token.** A push asks for the feed's publish endpoint (on
+  GitHub Packages, the folder of `index.json`), which Tiresias treated as another feed, so the push
+  got 401 without a prompt. The plugin again answers for anything under the folder of a mapped
+  feed's `index.json`, as documented, and `app.log` notes a request no mapping answers.
 
 ## [0.7.1] - 2026-12-01
 
