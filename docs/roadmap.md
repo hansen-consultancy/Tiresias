@@ -22,7 +22,9 @@ design and issue. A PR that finishes, starts or adds an item edits this page in 
 - [x] Seal user environment variables and hand them back per shell session ([design](environment-variables.md))
 - [x] Sealed configuration variables for .NET apps an IDE starts
       ([design](environment-variables.md#net-configuration))
-- [x] Databases for applications: SQL Server logins per lease, RavenDB through the broker ([design](databases.md))
+- [x] Databases for applications: SQL Server logins per lease, RavenDB through the broker ([design](databases.md));
+      SQL Server server mode (one broker database leasing into enrolled databases, adoption of
+      per-database installs) built, in review
 - [ ] RavenDB subscriptions through the broker (the TCP relay, [phase 3](databases.md#phases))
 - [x] Guided setup: the strongest option first, findings with one-click fixes, and a "What do you
       need?" flow ([design](guided-setup.md), #32)

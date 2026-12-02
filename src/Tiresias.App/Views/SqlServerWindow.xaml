@@ -88,6 +88,17 @@
               <TextBlock Text="{Binding UserError}" Style="{StaticResource FieldError}" />
             </StackPanel>
           </StackPanel>
+
+          <StackPanel Style="{StaticResource Field}" Visibility="{Binding AsksForProvisioner, Converter={StaticResource Visible}}">
+            <Label x:Name="ProvisionerLabel" Content="{l:S Sql_Provisioner}" Target="{Binding ElementName=ProvisionerBox}" Padding="0,0,0,4" />
+            <PasswordBox x:Name="ProvisionerBox" v:Password.Value="{Binding ProvisionerPassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=ProvisionerLabel}" />
+            <TextBlock Text="{l:S Sql_ProvisionerHint}" Style="{StaticResource Hint}" />
+          </StackPanel>
+
+          <StackPanel Style="{StaticResource Field}">
+            <CheckBox IsChecked="{Binding Rotate}" Content="{l:S Sql_Rotate}" />
+            <TextBlock Text="{l:S Sql_RotateHint}" Style="{StaticResource Hint}" Margin="28,0,0,0" />
+          </StackPanel>
         </StackPanel>
 
         <StackPanel Visibility="{Binding HasSteps, Converter={StaticResource Visible}}" Margin="0,8,0,0">

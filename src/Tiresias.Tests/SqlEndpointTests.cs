@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Tiresias.Access;
 using Tiresias.Audit;
@@ -364,19 +365,31 @@ public class SqlEndpointTests
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.That(json.GetProperty("reason").GetString(), Is.EqualTo("sql-schema-too-old"));
         Assert.That(json.GetProperty("version").GetInt32(), Is.EqualTo(0));
-        Assert.That(json.GetProperty("message").GetString(), Does.Contain("Set up a SQL Server").And.Contain("01-tiresias-setup.sql"));
+        Assert.That(json.GetProperty("message").GetString(), Does.Contain("Set up a SQL Server").And.Contain("01-tiresias-broker.sql"));
+    }
+
+    [Test]
+    public async Task A_broker_database_too_old_for_server_mode_reports_the_server_bar()
+    {
+        var (_, token) = await OpenLeaseAndMint();
+        gateway.Error = new SqlSchemaTooOldException(3, "AppDb", SqlSchema.ServerRequired);
+        var response = await Sql("read", token, new { sql = "SELECT 1" });
+
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(json.GetProperty("required").GetInt32(), Is.EqualTo(SqlSchema.ServerRequired));
+        Assert.That(json.GetProperty("message").GetString(), Does.Contain($"at least {SqlSchema.ServerRequired}"));
     }
 
     [Test]
     public async Task The_schema_version_is_read_as_the_provisioner_for_a_signed_device()
     {
         await OpenLeaseAndMint();
-        gateway.SetupHealth = new(1, SqlSignatures.Unknown);
+        gateway.SetupHealth = new(1, SqlSignatures.Unknown, ConnectionDatabase: "AppDb");
         var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
         var schema = DoctorSqlSchema.FromBroker(await response.Content.ReadAsByteArrayAsync());
-        Assert.That(schema, Is.EqualTo(new DoctorSqlSchema(1, SqlSchema.Required, SqlSchema.Recommended)));
+        Assert.That(schema, Is.EqualTo(new DoctorSqlSchema(1, SqlSchema.Required, SqlSchema.Recommended, Mode: "per-database")));
         Assert.That(gateway.HealthAsked.Single(), Does.Contain("tiresias_provisioner"));
     }
 
@@ -427,14 +440,113 @@ public class SqlEndpointTests
     public async Task The_schema_answer_reports_the_signature_check(SqlSignatures signatures, string? expected)
     {
         await OpenLeaseAndMint();
-        gateway.SetupHealth = new(SqlSchema.Current, signatures);
+        gateway.SetupHealth = new(SqlSchema.Current, signatures, ConnectionDatabase: "AppDb");
         var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
         var body = await response.Content.ReadAsByteArrayAsync();
         var json = JsonDocument.Parse(body).RootElement;
         Assert.That(json.TryGetProperty("signatures", out var field) ? field.ValueKind == JsonValueKind.String ? field.GetString() : null : null, Is.EqualTo(expected));
-        Assert.That(DoctorSqlSchema.FromBroker(body), Is.EqualTo(new DoctorSqlSchema(SqlSchema.Current, SqlSchema.Required, SqlSchema.Recommended, expected)));
+        Assert.That(DoctorSqlSchema.FromBroker(body), Is.EqualTo(new DoctorSqlSchema(SqlSchema.Current, SqlSchema.Required, SqlSchema.Recommended, expected, "per-database")));
+    }
+
+    [Test]
+    public async Task A_login_targets_the_database_the_upstream_path_names()
+    {
+        var (_, token) = await OpenLeaseAndMint();
+        var message = new HttpRequestMessage(HttpMethod.Post, "/sql/appdb/read/login");
+        message.Headers.Authorization = new("Bearer", token);
+        await client.SendAsync(message);
+
+        Assert.That(gateway.Logins.Single().Database, Is.EqualTo("AppDb"));
+    }
+
+    [Test]
+    public async Task A_target_the_broker_database_refuses_comes_back_as_403_naming_only_that_database()
+    {
+        var (_, token) = await OpenLeaseAndMint();
+        gateway.Error = new SqlDatabaseRefusedException("AppDb", SqlTargetState.NotEnrolled, "The database AppDb is not-enrolled on this server's Tiresias broker.");
+        var message = new HttpRequestMessage(HttpMethod.Post, "/sql/appdb/read/login");
+        message.Headers.Authorization = new("Bearer", token);
+        var response = await client.SendAsync(message);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(json.GetProperty("reason").GetString(), Is.EqualTo("sql-database-refused"));
+        Assert.That(json.GetProperty("database").GetString(), Is.EqualTo("AppDb"));
+        Assert.That(json.GetProperty("state").GetString(), Is.EqualTo("not-enrolled"));
+    }
+
+    [Test]
+    public async Task The_schema_answer_in_server_mode_describes_the_target_and_the_broker()
+    {
+        await OpenLeaseAndMint();
+        gateway.SetupHealth = new(4, SqlSignatures.Intact, SqlMode.Server, "Tiresias", BrokerVersion: 4,
+            Target: SqlTargetState.Enrolled, TargetVersion: 4, TargetSignature: SqlSignatures.Intact, TidyBlocked: true);
+        var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        Assert.That(gateway.DatabasesAsked.Single(), Is.EqualTo("AppDb"));
+        var schema = DoctorSqlSchema.FromBroker(await response.Content.ReadAsByteArrayAsync());
+        Assert.That(schema, Is.EqualTo(new DoctorSqlSchema(4, SqlSchema.ServerRequired, SqlSchema.TargetRecommended, "intact", "server",
+            "enrolled", 4, "intact", true, 4)));
+    }
+
+    [Test]
+    public async Task The_schema_answer_per_database_flags_a_path_that_is_not_the_database_reached()
+    {
+        await OpenLeaseAndMint();
+        gateway.SetupHealth = new(3, SqlSignatures.Intact, ConnectionDatabase: "OtherDb");
+        var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
+
+        var schema = DoctorSqlSchema.FromBroker(await response.Content.ReadAsByteArrayAsync());
+        Assert.That(schema!.MismatchConnection, Is.EqualTo("OtherDb"));
+        Assert.That(schema.MismatchPath, Is.EqualTo("AppDb"));
+    }
+
+    [Test]
+    public async Task A_query_targets_the_upstream_path_and_a_refused_target_is_403_without_the_secret()
+    {
+        var (_, token) = await OpenLeaseAndMint();
+        gateway.Error = new SqlDatabaseRefusedException("AppDb", SqlTargetState.Broken, "The database AppDb is broken on this server's Tiresias broker.");
+        var response = await Sql("read", token, new { sql = "SELECT 1" });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.That(body, Does.Not.Contain("p-read").And.Not.Contain("tiresias_provisioner"));
+        var json = JsonDocument.Parse(body).RootElement;
+        Assert.That((json.GetProperty("reason").GetString(), json.GetProperty("database").GetString(), json.GetProperty("state").GetString()),
+            Is.EqualTo(("sql-database-refused", "AppDb", "broken")));
+        Assert.That(gateway.Calls.Single().Target.Database, Is.EqualTo("AppDb"));
+        Assert.That(File.ReadAllText(Path.Combine(dir, "audit.jsonl")), Does.Contain("sql-database-refused broken"));
+    }
+
+    [Test]
+    public async Task A_refusal_without_a_state_says_none()
+    {
+        var (_, token) = await OpenLeaseAndMint();
+        gateway.Error = new SqlDatabaseRefusedException(null, null, "The service names no database: its upstream must be mssql://host/Database.");
+        var message = new HttpRequestMessage(HttpMethod.Post, "/sql/appdb/read/login");
+        message.Headers.Authorization = new("Bearer", token);
+        var response = await client.SendAsync(message);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        Assert.That((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString(), Is.EqualTo("none"));
+    }
+
+    [Test]
+    public async Task The_schema_answer_for_a_refused_target_is_200_and_names_only_that_database()
+    {
+        await OpenLeaseAndMint();
+        gateway.SetupHealth = new(0, SqlSignatures.Intact, SqlMode.Server, "Tiresias", BrokerVersion: 4, Target: SqlTargetState.NotEnrolled);
+        var response = await client.SendAsync(Signed("/sql-schema/appdb", method: "GET"));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.That(body, Does.Not.Contain("Tiresias").And.Not.Contain("p-read"));
+        var schema = DoctorSqlSchema.FromBroker(Encoding.UTF8.GetBytes(body))!;
+        Assert.That((schema.Version, schema.Required, schema.DatabaseState, schema.DatabaseSignatures, schema.TidyBlocked, schema.MismatchConnection),
+            Is.EqualTo((0, 4, (string?)"not-enrolled", (string?)null, (bool?)null, (string?)null)));
     }
 
     sealed class FakeGateway : ISqlGateway
@@ -442,12 +554,15 @@ public class SqlEndpointTests
         public ConcurrentQueue<(SqlLeaseTarget Target, SqlQuery Query)> Calls { get; } = new();
         public TaskCompletionSource<(string LeaseId, string Reason)> Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Exception? Error { get; set; }
-        public SqlSetupHealth SetupHealth { get; set; } = new(SqlSchema.Current, SqlSignatures.Intact);
+        public SqlSetupHealth SetupHealth { get; set; } = new(SqlSchema.Current, SqlSignatures.Intact, ConnectionDatabase: "AppDb");
         public ConcurrentQueue<string> HealthAsked { get; } = new();
 
-        public Task<SqlSetupHealth> SetupHealthAsync(string provisionerConnectionString, CancellationToken ct)
+        public ConcurrentQueue<string?> DatabasesAsked { get; } = new();
+
+        public Task<SqlSetupHealth> SetupHealthAsync(string provisionerConnectionString, string? database, CancellationToken ct)
         {
             HealthAsked.Enqueue(provisionerConnectionString);
+            DatabasesAsked.Enqueue(database);
             return Task.FromResult(SetupHealth);
         }
 
@@ -466,6 +581,8 @@ public class SqlEndpointTests
         public Task<SqlLogin> LoginAsync(SqlLeaseTarget target, CancellationToken ct)
         {
             Logins.Enqueue(target);
+            if (Error is not null)
+                throw Error;
             return Task.FromResult(new SqlLogin("Server=db.example;User ID=tir_x_read;Password=temp", Expiry));
         }
 

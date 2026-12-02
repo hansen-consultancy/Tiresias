@@ -313,6 +313,10 @@ public partial class StatusWindow : Window
                 new SqlServerWindow(server, database, slug) { Owner = this }.ShowDialog();
                 model.Refresh();
                 break;
+            case EnrollSqlDatabase { Service: var enrolSlug, Server: var enrolServer, Database: var enrolDatabase }:
+                new SqlServerWindow(enrolServer, enrolDatabase, enrolSlug) { Owner = this }.ShowDialog();
+                model.Refresh();
+                break;
             case SetUpRaven { CertificatePath: var path }:
                 SetUpRaven(path);
                 break;

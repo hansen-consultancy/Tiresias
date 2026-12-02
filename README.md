@@ -63,6 +63,15 @@ agent (the tray app, or `tir agent` in a terminal) answers on a per-user named p
   sign-in races the tray app starting with it), then fails loudly instead of silently loading
   nothing.
 
+## SQL Server logins per lease
+
+In `secrets.json`, `"ConnectionStrings:Default": "tiresias:sql/appdb/read"` gets the app a SQL login
+that exists for one lease and reaches one database. **Add...**, **Set up a SQL Server** prepares the
+server once, as a sysadmin: one broker database (`Tiresias`) holds the signed procedures and the
+lease log, and leases logins into each database you allow and enrol; nothing else on the server is
+reachable. Older per-database installs keep working and are adopted when you set the server up
+again. [Details](docs/databases.md#sql-server-for-applications)
+
 ## Solo mode: no server needed
 
 `tir solo init` sets Tiresias up on one PC with no VPS. The broker runs inside the agent (the tray

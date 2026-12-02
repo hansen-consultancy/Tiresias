@@ -11,14 +11,15 @@ public class SqlSchemaTests
     [Test]
     public void The_shipped_script_stamps_the_version_the_broker_calls_current_as_its_last_step()
     {
-        var script = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "01-tiresias-setup.sql"));
-        var stamp = Regex.Match(script, @"CREATE OR ALTER PROCEDURE tir\.SchemaVersion\s+@Version\s+int\s+OUTPUT,[^\n]*\n\s*@Signatures[^\n]*OUTPUT\s+AS\s+BEGIN\s+SET NOCOUNT ON;\s+SET @Version = (\d+);[\s\S]*?\nEND;\r?\nGO\r?\n");
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "01-tiresias-broker.sql"));
+        var stamp = Regex.Match(script, @"CREATE OR ALTER PROCEDURE tir\.SchemaVersion\s+@Version\s+int\s+OUTPUT,[^\n]*\n\s*@Signatures[^\n]*OUTPUT,[\s\S]*?AS\s+BEGIN\s+SET NOCOUNT ON;\s+SET @BrokerVersion = (\d+);[\s\S]*?\nEND;\r?\nGO\r?\n");
 
         Assert.That(stamp.Success);
         Assert.That(int.Parse(stamp.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), Is.EqualTo(SqlSchema.Current));
         var after = script[(stamp.Index + stamp.Length)..];
-        Assert.That(Regex.IsMatch(after, @"\b(CREATE|ALTER|DROP|EXEC|INSERT|UPDATE|DELETE)\s"), Is.False, "only its signature, the grant and the commit may follow the stamp");
-        Assert.That(after, Does.Contain("ADD SIGNATURE TO tir.SchemaVersion BY CERTIFICATE tiresias_signing"));
+        // Only the signing loop over the six, the grant and the closing PRINT may follow the stamp.
+        Assert.That(Regex.IsMatch(after, @"\b(CREATE|ALTER|DROP|INSERT|UPDATE|DELETE)\s"), Is.False, "only the signatures, the grant and the commit may follow the stamp");
+        Assert.That(after, Does.Contain("(N'tir.SchemaVersion')").And.Contain("BY CERTIFICATE tiresias_broker_signing;"));
         Assert.That(after, Does.Contain("GRANT EXECUTE ON OBJECT::tir.SchemaVersion TO tiresias_provisioner;"));
     }
 
@@ -42,7 +43,7 @@ public class SqlSchemaTests
     {
         var message = new SqlSchemaTooOldException(0, "AppDb").Message;
         Assert.That(message, Does.Contain("AppDb").And.Contain($"at least {SqlSchema.Required}")
-            .And.Contain("Set up a SQL Server").And.Contain("01-tiresias-setup.sql"));
+            .And.Contain("Set up a SQL Server").And.Contain("01-tiresias-broker.sql"));
     }
 
     static DoctorBrokerAnswer Answer(int status, string body) => new(status, Encoding.UTF8.GetBytes(body));
@@ -63,7 +64,7 @@ public class SqlSchemaTests
         Assert.That(check.Status, Is.EqualTo(DoctorStatus.Warn));
         Assert.That(check.Detail, Does.StartWith("version 1; 2 is recommended"));
         Assert.That(check.Fix, Is.EqualTo(new UpgradeSqlSetup("appdb", "sql.example.com", "AppDb")));
-        Assert.That(check.Fix!.Instruction, Does.Contain("Set up a SQL Server for sql.example.com (AppDb) as appdb").And.Contain("01-tiresias-setup.sql"));
+        Assert.That(check.Fix!.Instruction, Does.Contain("Set up a SQL Server for sql.example.com (AppDb) as appdb").And.Contain("01-tiresias-broker.sql"));
         Assert.That(check.IsFinding);
         // The app's button opens its SQL Server setup on that service, which runs the script again.
         Assert.That(FindingView.Button(check.Fix), Is.EqualTo((FixAction.SetUpSqlServer, "Finding_FixSqlAgain")));
@@ -184,6 +185,55 @@ public class SqlSchemaTests
     {
         var checks = Checks("""{"version":3,"required":1,"recommended":4,"signatures":"missing"}""");
         Assert.That(checks.Select(c => c.Status), Is.EqualTo(new[] { DoctorStatus.Warn, DoctorStatus.Fail }));
+    }
+
+    [Test]
+    public void Doctor_fails_a_service_with_no_database_by_pointing_at_its_upstream()
+    {
+        var check = Checks("""{"version":0,"required":4,"recommended":4,"signatures":"intact","mode":"server","database":{"state":"none"},"broker":{"version":4}}""")[0];
+        Assert.That((check.Status, check.Detail), Is.EqualTo((DoctorStatus.Fail,
+            "the upstream of appdb names no database, so the server's Tiresias broker issues no logins for it: make it mssql://sql.example.com/Database, the database the apps use")));
+        Assert.That(check.Fix, Is.Null);
+    }
+
+    [Test]
+    public void Doctor_quotes_a_database_name_in_the_statements_it_suggests()
+    {
+        var obrien = new DoctorSqlService("appdb", "sql.example.com", "O'Brien");
+        var tidy = Doctor.SqlSchema([(obrien, Answer(200, """{"version":4,"required":4,"recommended":4,"signatures":"intact","mode":"server","database":{"state":"enrolled","version":4,"signatures":"intact","tidyBlocked":true},"broker":{"version":4}}"""))])
+            .Single(c => c.Name == "SQL tidy for appdb");
+        Assert.That(tidy.Detail, Does.Contain("@Database = N'O''Brien'"));
+        Assert.That(new EnrollSqlDatabase("appdb", "sql.example.com", "O'Brien").Instruction, Does.Contain("@Database = N'O''Brien'"));
+        Assert.That(new UpgradeSqlSetup("appdb", "sql.example.com", "O'Brien").Instruction, Does.Contain("@Database = N'O''Brien'"));
+    }
+
+    [Test]
+    public void Doctor_fails_a_target_the_broker_does_not_serve_with_the_enrol_fix()
+    {
+        var checks = Checks("""{"version":0,"required":4,"recommended":4,"signatures":"intact","mode":"server","database":{"state":"not-enrolled"},"broker":{"version":4}}""");
+        Assert.That((checks[0].Status, checks[0].Detail), Is.EqualTo((DoctorStatus.Fail, "AppDb is not-enrolled on the server's Tiresias broker, which issues no logins for appdb until it is enrolled")));
+        Assert.That(checks[0].Fix, Is.EqualTo(new EnrollSqlDatabase("appdb", "sql.example.com", "AppDb")));
+        Assert.That(checks[0].Fix!.Instruction, Does.Contain("01-tiresias-broker.sql").And.Contain("tir.EnrollDatabase"));
+        Assert.That(FindingView.Button(checks[0].Fix), Is.EqualTo((FixAction.SetUpSqlServer, "Finding_FixSqlAgain")));
+    }
+
+    [Test]
+    public void Doctor_reports_an_enrolled_targets_signature_and_a_blocked_tidy()
+    {
+        var checks = Checks("""{"version":4,"required":4,"recommended":4,"signatures":"intact","mode":"server","database":{"state":"enrolled","version":4,"signatures":"mismatch","tidyBlocked":true},"broker":{"version":4}}""");
+        Assert.That(checks.Select(c => (c.Name, c.Status)), Is.EqualTo(new[]
+        {
+            ("SQL setup for appdb", DoctorStatus.Ok), ("SQL signatures for appdb", DoctorStatus.Ok),
+            ("SQL target signature for appdb", DoctorStatus.Fail), ("SQL tidy for appdb", DoctorStatus.Warn),
+        }));
+    }
+
+    [Test]
+    public void Doctor_warns_when_a_per_database_service_is_labelled_with_another_database()
+    {
+        var check = Checks("""{"version":3,"required":1,"recommended":3,"mode":"per-database","upstreamMismatch":{"connection":"OtherDb","path":"AppDb"}}""").Single(c => c.Name == "SQL label for appdb");
+        Assert.That(check.Status, Is.EqualTo(DoctorStatus.Warn));
+        Assert.That(check.Detail, Does.Contain("labelled AppDb but uses OtherDb"));
     }
 
     static string RepoRoot()
