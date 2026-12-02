@@ -1,9 +1,9 @@
 namespace Tiresias.App.Logic;
 
 /// <summary>
-/// What the <c>tir.exe</c> on PATH (the shim, <c>src/Tiresias.TirShim</c>) and the app agree on: the
+/// What the programs on PATH (copies of the shim, <c>src/Tiresias.TirShim</c>) and the app agree on: a
 /// shim reads the full path of the real <c>tir.exe</c> from <see cref="PointerFile"/> beside itself
-/// and starts it with its own arguments, unchanged (#177).
+/// and starts its namesake in that folder with its own arguments, unchanged (#177).
 /// </summary>
 public static class TirShim
 {
@@ -11,6 +11,16 @@ public static class TirShim
 
     /// <summary>The name the shim ships under in the install folder, beside the real <c>tir.exe</c>.</summary>
     public const string PackagedName = "tir-shim.exe";
+
+    /// <summary>
+    /// The programs PATH reaches through a shim of the same name: <c>tir</c>, and the NuGet credential
+    /// plugin, which NuGet finds only on PATH.
+    /// </summary>
+    public static readonly string[] Names = ["tir.exe", "nuget-plugin-tiresias.exe"];
+
+    /// <summary>What a shim named <paramref name="ownName"/> runs: its namesake beside the <c>tir.exe</c> the pointer names.</summary>
+    public static string Target(string pointedTir, string ownName) =>
+        pointedTir[..(pointedTir.LastIndexOf('\\', StringComparison.Ordinal) + 1)] + ownName;
 
     /// <summary>
     /// <paramref name="original"/> (the shim's own command line) with its program swapped for

@@ -230,6 +230,10 @@ The goal is one command or one download, then a first-run wizard:
   in are removed at the next start. Velopack's uninstall hook takes `bin` off `PATH` and removes
   `bin` and the copies. A program started before the move keeps the `PATH` it was started with,
   so a launcher that started before it runs `tir` from the install folder until it restarts.
+  `bin\nuget-plugin-tiresias.exe` is another copy of the shim: a shim runs its namesake from the
+  folder `tir.path` points into, so NuGet, which finds credential plugins only on `PATH`, still
+  finds Tiresias's. When the app names the program asking through `tir` or the plugin, it looks
+  past a signed shim of the same name in `bin` to the program that started it.
   The installer also makes it start at sign-in (HKCU `Run`, `StartWithWindows.cs`), switchable on
   the status page and removed on uninstall, so apps that start at sign-in with sealed user secrets
   find the agent. Only an installed copy registers; a development build's folder goes stale.

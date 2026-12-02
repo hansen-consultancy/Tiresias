@@ -4,18 +4,19 @@ using Tiresias.App.Logic;
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 /// <summary>
-/// Runs the real <c>tir.exe</c> named in <c>tir.path</c> beside this file with this process's own
-/// command line, console, standard handles and working folder, waits for it and exits with its
-/// code. Ctrl+C reaches both through the console; this process ignores it and waits for tir to
-/// finish. A kill-on-close job ends tir when this process is killed, while what tir starts breaks
-/// away from the job, as when tir itself is killed.
+/// Runs its namesake (<c>tir.exe</c>, <c>nuget-plugin-tiresias.exe</c>) from the folder of the real
+/// <c>tir.exe</c> named in <c>tir.path</c> beside this file, with this process's own command line,
+/// console, standard handles and working folder, waits for it and exits with its code. Ctrl+C
+/// reaches both through the console; this process ignores it and waits for tir to finish. A
+/// kill-on-close job ends tir when this process is killed, while what tir starts breaks away from
+/// the job, as when tir itself is killed.
 /// </summary>
 internal static unsafe partial class Program
 {
     static int Main()
     {
         var pointer = Path.Combine(AppContext.BaseDirectory, TirShim.PointerFile);
-        var target = ReadPointer(pointer);
+        var target = ReadPointer(pointer) is { } tir ? TirShim.Target(tir, Path.GetFileName(Environment.ProcessPath!)) : null;
         if (target is null || !File.Exists(target))
         {
             Console.Error.WriteLine($"tir: {target ?? pointer} is missing. Start the Tiresias app once to set tir up again.");
