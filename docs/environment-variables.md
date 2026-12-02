@@ -172,16 +172,21 @@ or the expiry has passed.
 
 ### Programs started outside a shell
 
-- **NuGet:** `nuget-plugin-tiresias.exe`, installed next to `tir`, speaks NuGet's
+- **NuGet:** `nuget-plugin-tiresias.exe`, on PATH beside `tir`, speaks NuGet's
   cross-platform credential plugin protocol (version 2). `tir env nuget import` (or **Move to
   Tiresias** under **NuGet feeds** in the environment variables window) finds the sources whose
   `NuGet.Config` credentials are `%NAME%` or a plain-text token, seals the token (from Windows, or
-  from the file), maps the source, and takes its credentials out of the file: NuGet only asks a
-  plugin when the config has none. An encrypted `Password` can't be read, so it is left with a
-  note. `tir env nuget list` shows what is mapped and what is still in `NuGet.Config`. By hand:
-  `tir env nuget add <source-url> <NAME> [--username <name>]`, then remove the credentials. When the feed answers 401, NuGet asks the plugin; the plugin asks the app, and
-  the app asks you once per program (the parent of the plugin: `dotnet`, `devenv`, `MSBuild`...)
-  and variable, with **Allow for this session** remembered until Tiresias locks.
+  from the file), maps the source, and takes its credentials out of the file. An encrypted
+  `Password` can't be read, so it is left with a note. `tir env nuget list` shows what is mapped
+  and what is still in `NuGet.Config`. By hand: `tir env nuget add <source-url> <NAME>
+  [--username <name>]`. When the feed answers 401, NuGet asks the plugin; the plugin asks the app,
+  and the app asks you once per program (the parent of the plugin: `dotnet`, `devenv`,
+  `MSBuild`...) and variable, with **Allow for this session** remembered until Tiresias locks.
+  - Credentials left in a config only stop the plugin when they work. A plain-text token, or a
+    `%NAME%` whose variable is still set, is sent and accepted, so NuGet never asks: remove those.
+    A `%NAME%` whose variable is sealed (no longer in the environment) can stay, as it must in a
+    repository's `NuGet.Config` that teammates and CI fill from their own variable: NuGet sends the
+    unexpanded `%NAME%`, gets a 401 (logged as a warning), and then asks the plugin.
   - The plugin answers only for https sources on the mapped host and port: the source itself, or
     anything under the folder its service index is in. Everything else is **NotFound**, so NuGet
     carries on with its other providers.
@@ -259,9 +264,10 @@ in a shared `Directory.Build.props`), and non-.NET programs started by an IDE. T
   terminal's memory, environment included. Sealing protects against reading the registry, files
   and new processes, not against malware already running as you.
 - The activity log records variable names, the program and the decision; never a value.
-- The NuGet plugin has been tested against the protocol as documented, not yet against a real
-  `dotnet restore`. In particular, which NuGet hosts (the .NET SDK, MSBuild under Visual Studio,
-  `nuget.exe`) look on PATH is not spelled out by NuGet's documentation.
+- The NuGet plugin has been tested with `dotnet restore` (.NET SDK 11.0.100) against GitHub
+  Packages, with the source's `%NAME%` credentials left in a repository `NuGet.Config`. Which
+  other NuGet hosts (MSBuild under Visual Studio, `nuget.exe`) look on PATH is not spelled out
+  by NuGet's documentation.
 - The program asking for a NuGet token is the plugin's parent process. A program running as you
   can start the plugin itself and pass for `dotnet`; as above, it could read `dotnet`'s memory
   anyway.

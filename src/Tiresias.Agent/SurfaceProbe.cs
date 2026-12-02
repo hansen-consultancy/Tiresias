@@ -12,13 +12,16 @@ namespace Tiresias.Agent;
 /// </summary>
 static partial class SurfaceProbe
 {
-    /// <summary>VS Code and its forks, by the folder in the user profile that holds their extensions.</summary>
-    static readonly (string Folder, ExtensionHost Host)[] Hosts =
+    /// <summary>
+    /// VS Code and its forks, by the folder in the user profile that holds their extensions, and the
+    /// folder their installers use under local <c>Programs</c> (for the user) and Program Files (for everyone).
+    /// </summary>
+    static readonly (string Folder, ExtensionHost Host, string Install)[] Hosts =
     [
-        (".vscode", new("VS Code", "Code.exe", "code")),
-        (".vscode-insiders", new("VS Code Insiders", "Code - Insiders.exe", "code-insiders")),
-        (".cursor", new("Cursor", "Cursor.exe", "cursor")),
-        (".windsurf", new("Windsurf", "Windsurf.exe", "windsurf")),
+        (".vscode", new("VS Code", "Code.exe", "code"), "Microsoft VS Code"),
+        (".vscode-insiders", new("VS Code Insiders", "Code - Insiders.exe", "code-insiders"), "Microsoft VS Code Insiders"),
+        (".cursor", new("Cursor", "Cursor.exe", "cursor"), "cursor"),
+        (".windsurf", new("Windsurf", "Windsurf.exe", "windsurf"), "Windsurf"),
     ];
 
     /// <summary>Chromium browsers, by their user data folder under local or (Opera) roaming app data.</summary>
@@ -51,7 +54,7 @@ static partial class SurfaceProbe
         var roaming = UserMachine.Folder(Environment.SpecialFolder.ApplicationData);
         IEnumerable<InstalledExtension> found =
         [
-            .. Hosts.SelectMany(h => Doctor.Extensions(h.Host, ReadOrNull(Path.Combine(profile, h.Folder, "extensions", "extensions.json")))),
+            .. Hosts.SelectMany(h => EditorExtensions(h.Host, Path.Combine(profile, h.Folder, "extensions"), h.Install, local)),
             .. Browsers.SelectMany(b => ChromiumExtensions(b.Host, Path.Combine(UserMachine.Folder(b.Root), b.Folder))),
             .. Folders(Path.Combine(roaming, @"Mozilla\Firefox\Profiles")).SelectMany(p => Doctor.FirefoxExtensions(Firefox, ReadOrNull(Path.Combine(p, "extensions.json")))),
             .. Folders(Path.Combine(local, @"Microsoft\VisualStudio")).SelectMany(v => Folders(Path.Combine(v, "Extensions")))
@@ -66,6 +69,65 @@ static partial class SurfaceProbe
     }
 
     /// <summary>
+    /// An editor's extensions from its <c>extensions.json</c>. When the editor itself is gone they are
+    /// leftovers, and only those whose folder is still there are listed, so a clean-up shows at once.
+    /// </summary>
+    static IEnumerable<InstalledExtension> EditorExtensions(ExtensionHost host, string folder, string install, string local)
+    {
+        var found = Doctor.Extensions(host, ReadOrNull(Path.Combine(folder, "extensions.json")), folder).ToList();
+        if (found.Count == 0 || Doctor.HostInstalled(host, HostFolders(install, local), File.Exists))
+            return found;
+        return found.Where(e => e.Folder is null || Directory.Exists(e.Folder)).Select(e => e with { Leftover = ExtensionLeftover.HostMissing });
+    }
+
+    /// <summary>
+    /// Where an editor may be installed: its installers' usual folders, every uninstall entry's
+    /// <c>InstallLocation</c>, and the folders on <c>PATH</c> (its <c>bin</c> holds its command). A demo
+    /// reads none of the real machine's.
+    /// </summary>
+    static IEnumerable<string> HostFolders(string install, string local)
+    {
+        yield return Path.Combine(local, "Programs", install);
+        if (DemoMode.On)
+            yield break;
+        foreach (var root in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+            yield return Path.Combine(Environment.GetFolderPath(root), install);
+        foreach (var location in InstallLocations())
+            yield return location;
+        foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                     .Select(Environment.ExpandEnvironmentVariables).Where(Path.IsPathFullyQualified))
+            yield return folder;
+    }
+
+    /// <summary>Every uninstall entry's <c>InstallLocation</c>, quotes trimmed: a local path, never a share.</summary>
+    static IEnumerable<string> InstallLocations()
+    {
+        List<string> found = [];
+        foreach (var (hive, view) in new[] { (RegistryHive.CurrentUser, RegistryView.Default), (RegistryHive.LocalMachine, RegistryView.Registry64), (RegistryHive.LocalMachine, RegistryView.Registry32) })
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(hive, view);
+                using var uninstall = root.OpenSubKey(UninstallKey);
+                if (uninstall is null)
+                    continue;
+                foreach (var name in uninstall.GetSubKeyNames())
+                {
+                    using var key = uninstall.OpenSubKey(name);
+                    if (key?.GetValue("InstallLocation") is string { Length: > 0 } location
+                        && location.Trim().Trim('"') is var path && Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal))
+                        found.Add(path);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // A hive that can't be read names no install folder; the others still count.
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
     /// Each profile's (<c>Default</c>, <c>Profile 1</c>...) extensions, each at its newest version folder.
     /// The user data folder itself counts as a profile too: older Opera keeps its one profile there.
     /// Unpacked ones, loaded from a folder elsewhere, are named only in the profile's preferences.
@@ -76,20 +138,39 @@ static partial class SurfaceProbe
             .Prepend(userData).ToList();
         return
         [
-            .. PackedChromiumExtensions(host, profiles),
+            .. profiles.SelectMany(p => PackedChromiumExtensions(host, p)),
             .. profiles.SelectMany(p => new[] { "Secure Preferences", "Preferences" }
-                .SelectMany(f => Doctor.UnpackedChromiumExtensions(host, ReadOrNull(Path.Combine(p, f)), ReadOrNull))),
+                .SelectMany(f => Doctor.UnpackedChromiumExtensions(host, ReadOrNull(Path.Combine(p, f)), ReadOrNull, InProgramFolder))),
         ];
     }
 
-    static IEnumerable<InstalledExtension> PackedChromiumExtensions(ExtensionHost host, IEnumerable<string> profiles) =>
-        profiles
-            .SelectMany(p => Folders(Path.Combine(p, "Extensions")))
+    /// <summary>
+    /// A profile's packed extensions, each with who put it there as the profile's preferences record it
+    /// (<see cref="Doctor.ChromiumSources"/>); one they don't name is a folder the browser left behind.
+    /// </summary>
+    static IEnumerable<InstalledExtension> PackedChromiumExtensions(ExtensionHost host, string profile)
+    {
+        var recorded = new[] { "Secure Preferences", "Preferences" }.Select(f => Doctor.ChromiumSources(ReadOrNull(Path.Combine(profile, f))))
+            .OfType<IReadOnlyDictionary<string, ExtensionSource>>().ToList();
+        return Folders(Path.Combine(profile, "Extensions"))
             .Select(e => Folders(e).Select(v => (Folder: v, Created: CreationTime(v))).OrderByDescending(v => v.Created).FirstOrDefault())
             .Where(v => v.Folder is not null)
             .Select(v => Doctor.ChromiumExtension(host, Path.GetFileName(Path.GetDirectoryName(v.Folder)!), ReadOrNull(Path.Combine(v.Folder, "manifest.json")),
-                locale => ReadOrNull(Path.Combine(v.Folder, "_locales", locale, "messages.json")), v.Created))
+                locale => ReadOrNull(Path.Combine(v.Folder, "_locales", locale, "messages.json")), v.Created) is { } extension
+                ? recorded.Select(r => r.TryGetValue(extension.Id, out var source) ? source : (ExtensionSource?)null).FirstOrDefault(s => s is not null) is { } known
+                    ? extension with { Folder = v.Folder, Source = known }
+                    : extension with { Folder = v.Folder, Leftover = recorded.Any(r => r.Count > 0) ? ExtensionLeftover.Unlisted : ExtensionLeftover.None }
+                : null)
             .OfType<InstalledExtension>();
+    }
+
+    /// <summary>Inside an installed program's folder: Program Files, or the user's local <c>Programs</c>.</summary>
+    static bool InProgramFolder(string folder) =>
+        new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Path.Combine(UserMachine.Folder(Environment.SpecialFolder.LocalApplicationData), "Programs"),
+        }.Where(p => p.Length > 0).Any(p => folder.StartsWith(p.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Each module at its newest version folder, or the module folder itself when it has none.</summary>
     static IEnumerable<InstalledExtension> PowerShellModules(ExtensionHost host, string modules) =>

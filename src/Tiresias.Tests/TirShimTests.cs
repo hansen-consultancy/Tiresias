@@ -16,6 +16,13 @@ public class TirShimTests
         Assert.That(TirShim.CommandLine(Real, original), Is.EqualTo($"\"{Real}\"{arguments}"));
     }
 
+    [TestCase("tir.exe", @"C:\Users\u\AppData\Local\Tiresias\tir\0.6.0\tir.exe")]
+    [TestCase("nuget-plugin-tiresias.exe", @"C:\Users\u\AppData\Local\Tiresias\tir\0.6.0\nuget-plugin-tiresias.exe")]
+    public void A_shim_runs_its_namesake_from_the_pointed_version(string ownName, string expected)
+    {
+        Assert.That(TirShim.Target(Real, ownName), Is.EqualTo(expected));
+    }
+
     [Test]
     public void A_program_with_a_space_ends_at_its_closing_quote()
     {

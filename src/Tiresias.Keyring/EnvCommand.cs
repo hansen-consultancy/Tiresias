@@ -195,7 +195,7 @@ static class EnvCommand
                     throw new UsageException($"{name} is not a sealed variable. Seal the token first: tir env set {name} (or tir env protect {name}).");
                 EnvironmentStore.Save(sealedNow.WithNuGetSource(new(url, name, args.Option("--username") ?? SealedEnvironment.NuGetDefaultUsername)), version, hello);
                 Console.WriteLine($"NuGet now asks Tiresias for {url}, and gets {name} once you allow the program asking.");
-                Console.WriteLine("Remove the token from NuGet.Config (packageSourceCredentials) so NuGet asks. Needs the .NET 9.0.200 SDK or later.");
+                Console.WriteLine($"A token in NuGet.Config (packageSourceCredentials) stops NuGet asking: remove it. %{name}% can stay once {name} is no longer in your environment. Needs the .NET 9.0.200 SDK or later.");
                 return 0;
             case "remove":
                 var removing = args.Require(3, "source-url");

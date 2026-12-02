@@ -155,6 +155,18 @@ public static partial class Doctor
     /// through Tiresias in the last 90 days and its extensions, the global tools, and what starts at
     /// log-on with its signature and last use. What Windows doesn't record is "unknown", never guessed.
     /// </summary>
+    /// <summary>Who put an extension there when not the user, or that it is a leftover, after its line; empty otherwise.</summary>
+    static string InventoryNote(InstalledExtension extension) => (extension.Leftover, extension.Source) switch
+    {
+        (ExtensionLeftover.HostMissing, _) => $", left behind ({extension.Host.Name} isn't installed)",
+        (ExtensionLeftover.Unlisted, _) => $", left behind ({extension.Host.Name} no longer lists it)",
+        (_, ExtensionSource.Component) => $", built in (part of {extension.Host.Name})",
+        (_, ExtensionSource.Bundled) => $", came with {extension.Host.Name}",
+        (_, ExtensionSource.OtherProgram) => ", added by another program",
+        (_, ExtensionSource.Policy) => ", installed by policy",
+        _ => "",
+    };
+
     public static IEnumerable<string> InventoryLines(SurfaceInventory inventory, DateTimeOffset now)
     {
         var recent = inventory.Uses.Where(u => now - u.At <= ReachWindow).ToArray();
@@ -168,7 +180,8 @@ public static partial class Doctor
             yield return $"  {host.Key.Name} ({host.Count()}): {(reached.Length > 0 ? $"reached {string.Join(", ", reached)}" : "reached nothing")} in 90 days";
             foreach (var extension in host.OrderBy(e => e.Id, StringComparer.OrdinalIgnoreCase))
                 yield return $"    {extension.Label} {extension.Version ?? "?"}, {extension.Publisher ?? "unknown publisher"}, "
-                    + $"updated {(extension.Updated is { } updated ? updated.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "unknown")}";
+                    + $"updated {(extension.Updated is { } updated ? updated.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "unknown")}"
+                    + InventoryNote(extension);
         }
         yield return $"Global tools (listed {inventory.Tools.At.ToOffset(now.Offset):yyyy-MM-dd HH:mm})";
         if (inventory.Tools.Tools.Count == 0)

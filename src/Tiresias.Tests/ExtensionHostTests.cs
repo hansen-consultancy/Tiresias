@@ -29,7 +29,90 @@ public class ExtensionHostTests
             } } }
             """).ToList();
 
-        Assert.That(found, Is.EqualTo(new[] { new InstalledExtension(Edge, Id, "0.1.0", null, DateTimeOffset.FromFileTime(134384659566101840).ToUniversalTime(), Name: "Acme Helper") }));
+        // A drive-letter path is a full path, and so its folder, only on Windows.
+        Assert.That(found, Is.EqualTo(new[] { new InstalledExtension(Edge, Id, "0.1.0", null, DateTimeOffset.FromFileTime(134384659566101840).ToUniversalTime(), Name: "Acme Helper",
+            Folder: Path.IsPathFullyQualified(@"C:\dev\helper") ? @"C:\dev\helper" : null) }));
+    }
+
+    [Test, Platform("Win")]
+    public void One_loaded_from_a_programs_folder_is_part_of_the_browser_and_from_the_command_line_another_programs()
+    {
+        var found = Doctor.UnpackedChromiumExtensions(Edge, $$"""
+            { "extensions": { "settings": {
+                "{{Id}}": { "location": 8, "path": "C:\\Programs\\Opera GX\\resources\\hints", "manifest": { "name": "Rich Hints Agent" } },
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": { "location": 8, "path": "C:\\Tools\\helper", "manifest": { "name": "Helper" } },
+                "cccccccccccccccccccccccccccccccc": { "location": 4, "path": "C:\\dev\\mine", "manifest": { "name": "Mine" } }
+            } } }
+            """, _ => null, folder => folder.StartsWith(@"C:\Programs\", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        Assert.That(found.Select(e => (e.Name, e.Source, e.Folder)), Is.EqualTo(new[]
+        {
+            ("Rich Hints Agent", ExtensionSource.Component, @"C:\Programs\Opera GX\resources\hints"),
+            ("Helper", ExtensionSource.OtherProgram, @"C:\Tools\helper"),
+            ("Mine", ExtensionSource.User, @"C:\dev\mine"),
+        }));
+        Assert.That(found.Select(e => e.Removable), Is.EqualTo(new[] { false, true, true }));
+    }
+
+    [Test]
+    public void The_preferences_say_who_put_each_extension_there()
+    {
+        var sources = Doctor.ChromiumSources("""
+            { "extensions": { "settings": {
+                "a": { "location": 1 },
+                "b": { "location": 1, "was_installed_by_default": true },
+                "c": { "location": 5 },
+                "d": { "location": 10 },
+                "e": { "location": 3 },
+                "f": { "location": 6, "was_installed_by_oem": true },
+                "g": { "location": 9 },
+                "h": { "location": 7 },
+                "i": { "location": 4 },
+                "j": { "location": "1" }
+            }, "opsettings": { "k": { "location": 5 } } } }
+            """);
+
+        Assert.That(sources, Is.EqualTo(new Dictionary<string, ExtensionSource>
+        {
+            ["a"] = ExtensionSource.User, ["b"] = ExtensionSource.Bundled, ["c"] = ExtensionSource.Component, ["d"] = ExtensionSource.Component,
+            ["e"] = ExtensionSource.OtherProgram, ["f"] = ExtensionSource.OtherProgram, ["g"] = ExtensionSource.Policy, ["h"] = ExtensionSource.Policy,
+            ["i"] = ExtensionSource.User, ["j"] = ExtensionSource.User, ["k"] = ExtensionSource.Component,
+        }));
+    }
+
+    [TestCase(null)]
+    [TestCase("not json")]
+    [TestCase("""{ "profile": {} }""")]
+    [TestCase("""{ "extensions": { "settings": [] } }""")]
+    public void Preferences_without_extension_settings_say_nothing(string? preferences) =>
+        Assert.That(Doctor.ChromiumSources(preferences), Is.Null);
+
+    [Test]
+    public void A_component_or_a_policys_extension_cant_be_removed_by_the_user_nor_a_leftover()
+    {
+        InstalledExtension mine = new(Edge, Id, "1", null, null);
+
+        Assert.That(mine.Removable, Is.True);
+        Assert.That((mine with { Source = ExtensionSource.Bundled }).Removable, Is.True);
+        Assert.That((mine with { Source = ExtensionSource.Component }).Removable, Is.False);
+        Assert.That((mine with { Source = ExtensionSource.Policy }).Removable, Is.False);
+        Assert.That((mine with { Leftover = ExtensionLeftover.Unlisted }).Removable, Is.False);
+    }
+
+    static readonly ExtensionHost Code = new("VS Code", "Code.exe", "code");
+
+    [Test]
+    public void An_editor_is_installed_while_its_program_or_command_is_there()
+    {
+        var programs = Path.Combine("home", "Programs", "Microsoft VS Code");
+        var bin = Path.Combine("home", "tools", "bin");
+        HashSet<string> files = [Path.Combine(programs, "Code.exe"), Path.Combine(bin, "code.cmd")];
+
+        Assert.That(Doctor.HostInstalled(Code, [programs], files.Contains), Is.True);
+        Assert.That(Doctor.HostInstalled(Code, ["", bin], files.Contains), Is.True);
+        Assert.That(Doctor.HostInstalled(Code, [Path.Combine("home", "elsewhere")], files.Contains), Is.False);
+        Assert.That(Doctor.HostInstalled(Code, [], files.Contains), Is.False);
+        Assert.That(Doctor.HostInstalled(Edge, [bin], files.Contains), Is.False);
     }
 
     [Test, Platform("Win")] // a drive-letter path is a full path only on Windows

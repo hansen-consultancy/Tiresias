@@ -53,7 +53,10 @@ public static partial class Doctor
     /// which reading would sign in to) is never read.
     /// </summary>
     /// <param name="read">Reads a file by its full path; <c>null</c> when missing.</param>
-    public static IEnumerable<InstalledExtension> UnpackedChromiumExtensions(ExtensionHost host, string? preferences, Func<string, string?> read) =>
+    /// <param name="programFolder">Whether a folder is inside an installed program's (Program Files, local Programs): one loaded from
+    /// there shipped with the browser, as Opera's own features do, and is a <see cref="ExtensionSource.Component"/>.</param>
+    public static IEnumerable<InstalledExtension> UnpackedChromiumExtensions(ExtensionHost host, string? preferences, Func<string, string?> read,
+        Func<string, bool>? programFolder = null) =>
         ReadObject(preferences, root =>
         {
             if (!root.TryGetProperty("extensions", out var extensions) || extensions.ValueKind != JsonValueKind.Object)
@@ -70,10 +73,67 @@ public static partial class Doctor
                         ? recorded.GetRawText() : folder is null ? null : read(Path.Combine(folder, "manifest.json"));
                     if (ChromiumExtension(host, id, manifest, locale => folder is null ? null : read(Path.Combine(folder, "_locales", locale, "messages.json")),
                             ChromiumTime(Text(entry, "last_update_time") ?? Text(entry, "first_install_time"))) is { } extension)
-                        found.Add(extension with { Publisher = null });
+                        found.Add(extension with
+                        {
+                            Publisher = null,
+                            Folder = folder,
+                            // Loaded from the command line: whatever starts the browser added it, not its extensions page.
+                            Source = folder is not null && programFolder?.Invoke(folder) == true ? ExtensionSource.Component
+                                : where == 8 ? ExtensionSource.OtherProgram : ExtensionSource.User,
+                        });
                 }
             return (IReadOnlyList<InstalledExtension>)found;
         }) ?? [];
+
+    /// <summary>
+    /// Who put each extension in a Chromium profile, by id, from its <c>Secure Preferences</c> or
+    /// <c>Preferences</c>: the <c>location</c> Chromium records (its <c>ManifestLocation</c>) and whether it
+    /// came by default or from the PC's maker. A part of the browser (component, 5 and 10) never shows on
+    /// its extensions page, which is why the user can't find one there. <c>null</c> when the file holds no
+    /// extension settings at all, so nothing can be said about a folder it doesn't name.
+    /// </summary>
+    public static IReadOnlyDictionary<string, ExtensionSource>? ChromiumSources(string? preferences) =>
+        ReadObject<IReadOnlyDictionary<string, ExtensionSource>>(preferences, root =>
+        {
+            if (!root.TryGetProperty("extensions", out var extensions) || extensions.ValueKind != JsonValueKind.Object)
+                return null;
+            Dictionary<string, ExtensionSource>? found = null;
+            foreach (var settings in extensions.EnumerateObject().Where(p => p.Name is "settings" or "opsettings" && p.Value.ValueKind == JsonValueKind.Object))
+            {
+                found ??= new(StringComparer.Ordinal);
+                foreach (var (id, entry) in settings.Value.EnumerateObject().Select(p => (p.Name, p.Value)))
+                {
+                    if (entry.ValueKind != JsonValueKind.Object)
+                        continue;
+                    var location = entry.TryGetProperty("location", out var value) && Number(value, out var number) ? number : 0;
+                    var byDefault = entry.TryGetProperty("was_installed_by_default", out var d) && d.ValueKind == JsonValueKind.True;
+                    var byMaker = entry.TryGetProperty("was_installed_by_oem", out var o) && o.ValueKind == JsonValueKind.True;
+                    found[id] = ChromiumSource(location, byDefault, byMaker);
+                }
+            }
+            return found;
+        });
+
+    /// <summary>Chromium's <c>ManifestLocation</c>, with its by-default and by-the-PC's-maker flags, as who put the extension there.</summary>
+    public static ExtensionSource ChromiumSource(long location, bool byDefault = false, bool byMaker = false) => location switch
+    {
+        5 or 10 => ExtensionSource.Component,
+        7 or 9 => ExtensionSource.Policy,
+        _ when byDefault => ExtensionSource.Bundled,
+        _ when byMaker => ExtensionSource.OtherProgram,
+        2 or 3 or 6 or 8 => ExtensionSource.OtherProgram,
+        _ => ExtensionSource.User,
+    };
+
+    /// <summary>
+    /// Whether an editor that keeps its extensions in the user profile (VS Code and its forks) is still
+    /// installed: its program in one of <paramref name="folders"/> (its usual install folders and its
+    /// uninstall entries' <c>InstallLocation</c>), or its command in a folder on <c>PATH</c>. Uninstalling
+    /// it leaves <c>~\.vscode\extensions</c> behind, which would otherwise read as installed.
+    /// </summary>
+    public static bool HostInstalled(ExtensionHost host, IEnumerable<string> folders, Func<string, bool> exists) =>
+        folders.Where(f => !string.IsNullOrWhiteSpace(f)).Any(f => exists(Path.Combine(f, host.Executable))
+            || host.Cli is { } cli && (exists(Path.Combine(f, cli + ".cmd")) || exists(Path.Combine(f, cli + ".exe"))));
 
     /// <summary>A whole number; <c>false</c> for any other value, which <c>TryGetInt64</c> would throw on.</summary>
     static bool Number(JsonElement element, out long value)
@@ -108,7 +168,8 @@ public static partial class Doctor
                 DateTimeOffset? updated = addon.TryGetProperty("updateDate", out var stamp) && Number(stamp, out var ms)
                     && ms >= 0 && ms <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
                 var name = addon.TryGetProperty("defaultLocale", out var locale) && locale.ValueKind == JsonValueKind.Object ? Text(locale, "name") : null;
-                found.Add(new(host, id, Text(addon, "version"), signed ? "Firefox Add-ons" : null, updated, Name: string.IsNullOrWhiteSpace(name) ? null : name));
+                found.Add(new(host, id, Text(addon, "version"), signed ? "Firefox Add-ons" : null, updated, Name: string.IsNullOrWhiteSpace(name) ? null : name,
+                    Folder: Text(addon, "path") is { } path && Path.IsPathFullyQualified(path) ? path : null));
             }
             return (IReadOnlyList<InstalledExtension>)found;
         }) ?? [];

@@ -85,8 +85,9 @@ static partial class TirInstall
     }
 
     /// <summary>
-    /// A running shim can't be overwritten but can be renamed, so a changed one moves the old aside
-    /// (removed once nothing runs it) and takes its name.
+    /// Puts a copy of the shim in <c>bin</c> under each of <see cref="TirShim.Names"/>. A running shim
+    /// can't be overwritten but can be renamed, so a changed one moves the old aside (removed once
+    /// nothing runs it) and takes its name.
     /// </summary>
     static bool PlaceShim(string installed, StableTir layout)
     {
@@ -96,12 +97,17 @@ static partial class TirInstall
         Directory.CreateDirectory(layout.Bin);
         foreach (var old in Directory.EnumerateFiles(layout.Bin, "*.old"))
             TryDelete(old);
-        if (File.Exists(layout.Shim) && File.ReadAllBytes(layout.Shim).AsSpan().SequenceEqual(File.ReadAllBytes(shim)))
-            return true;
-        if (File.Exists(layout.Shim))
-            File.Move(layout.Shim, $"{layout.Shim}.{Guid.NewGuid():N}.old");
-        File.Copy(shim, layout.Shim);
-        AppLog.Info($"placed the tir shim at {layout.Shim}");
+        var bytes = File.ReadAllBytes(shim);
+        foreach (var name in TirShim.Names)
+        {
+            var placed = layout.ShimFor(name);
+            if (File.Exists(placed) && File.ReadAllBytes(placed).AsSpan().SequenceEqual(bytes))
+                continue;
+            if (File.Exists(placed))
+                File.Move(placed, $"{placed}.{Guid.NewGuid():N}.old");
+            File.Copy(shim, placed);
+            AppLog.Info($"placed the tir shim at {placed}");
+        }
         return true;
     }
 

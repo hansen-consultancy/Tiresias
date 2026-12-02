@@ -450,9 +450,19 @@ public partial class App : Application
 
     /// <summary>A request that came through <c>tir</c>: only when the pipe peer is actually a trusted <c>tir.exe</c> do we attribute to its parent.</summary>
     static Asker TirCaller(PipeClient caller) =>
-        IsExpectedHelper(caller, "tir.exe") && caller.ProcessId is { } pid && ProcessTree.ParentOf(pid) is { } parent
+        IsExpectedHelper(caller, "tir.exe") && caller.ProcessId is { } pid && ProgramBehind(pid, "tir.exe") is { } parent
             ? new(parent.Program, parent.ProcessId)
             : new(caller.Image, caller.ProcessId);
+
+    /// <summary>
+    /// The program that started helper <paramref name="pid"/>. PATH reaches a helper through its
+    /// shim in <c>bin</c> (#177), so a trusted shim of the same name is looked past to its own parent.
+    /// </summary>
+    static ShellIdentity? ProgramBehind(int pid, string helper) =>
+        ProcessTree.ParentOf(pid) is not { } parent ? null
+        : new StableTir(KeyringStore.Directory).IsShim(parent.Program, helper) && RecoveryHelperImage.IsTrustedOwnBinary(parent.Program)
+            ? ProcessTree.ParentOf(parent.ProcessId)
+            : parent;
 
     static bool IsExpectedHelper(PipeClient caller, string expectedFileName) =>
         caller.Image is { Length: > 0 } image
@@ -837,7 +847,7 @@ public partial class App : Application
             ClearEnvironmentConsent();
             return new(true, Approved: false);
         }
-        if (!IsExpectedHelper(caller, "nuget-plugin-tiresias.exe") || caller.ProcessId is not { } pid || ProcessTree.ParentOf(pid) is not { } program)
+        if (!IsExpectedHelper(caller, "nuget-plugin-tiresias.exe") || caller.ProcessId is not { } pid || ProgramBehind(pid, "nuget-plugin-tiresias.exe") is not { } program)
             return new(false, Text.Get("Shell_Unrecognised"));
         var policy = await Guard.CheckAsync(program.Program, caller.Image, ct);
         ControlReply Refuse(string why)
