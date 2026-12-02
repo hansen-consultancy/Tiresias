@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace Tiresias.Broker;
 
 /// <summary>Which database, as whom, and until when: everything a gateway needs to get a temporary login for a lease.</summary>
-/// <param name="ProvisionerConnectionString">The grant's secret: connects as <c>tiresias_provisioner</c>, which may only run <c>tir.BeginLease</c>/<c>tir.EndLease</c>.</param>
+/// <param name="ProvisionerConnectionString">The grant's secret: connects as <c>tiresias_provisioner</c>, which may only run <c>tir.BeginLease</c>, <c>tir.EndLease</c> and <c>tir.SchemaVersion</c>.</param>
 public sealed record SqlLeaseTarget(string LeaseId, string Instance, string Grant, string ProvisionerConnectionString, DateTimeOffset ExpiresAt);
 
 /// <param name="ReadOnly">Run inside a transaction that is always rolled back.</param>
@@ -20,6 +20,25 @@ public sealed record SqlResult(IReadOnlyList<IReadOnlyDictionary<string, object?
 
 /// <summary>A temporary login as an application's connection string, valid until <paramref name="ExpiresAt"/>.</summary>
 public sealed record SqlLogin(string ConnectionString, DateTimeOffset ExpiresAt);
+
+/// <summary>What <c>tir.SchemaVersion</c> reports about a database's Tiresias setup.</summary>
+public sealed record SqlSetupHealth(int Version, SqlSignatures Signatures);
+
+/// <summary>Whether the setup's signed procedures still carry the signature that gives them their rights.</summary>
+public enum SqlSignatures
+{
+    /// <summary>The database's setup predates the check (version 2 or older).</summary>
+    Unknown,
+
+    /// <summary>Every signed procedure still carries the setup certificate's signature.</summary>
+    Intact,
+
+    /// <summary>A signed procedure lost its signature, e.g. to a CREATE OR ALTER since setup.</summary>
+    Missing,
+
+    /// <summary>The server's <c>tiresias_signer</c> login is not made from this database's certificate.</summary>
+    Mismatch,
+}
 
 /// <summary>An error SQL Server raised for the caller's own statement (syntax, permission, timeout), safe to hand back.</summary>
 public sealed class SqlStatementException(int number, string message) : Exception(message)
@@ -43,12 +62,18 @@ public interface ISqlGateway
     /// </summary>
     Task<SqlLogin> LoginAsync(SqlLeaseTarget target, CancellationToken ct);
 
-    /// <summary>Drops the lease's temporary logins and forgets their passwords. Never throws; the SQL Agent job is the backstop.</summary>
-    Task EndLeaseAsync(string leaseId);
+    /// <summary>
+    /// Drops the lease's temporary logins and forgets their passwords; the database's lease log
+    /// records why, from the broker's <paramref name="reason"/>. Never throws; the SQL Agent job is the backstop.
+    /// </summary>
+    Task EndLeaseAsync(string leaseId, string reason);
 
-    /// <summary>The database's <c>tir.SchemaVersion</c>, read as the provisioner; <see cref="SqlSchema.Unversioned"/> when it has none.</summary>
+    /// <summary>
+    /// The database's <c>tir.SchemaVersion</c> and signature check, read as the provisioner in one call;
+    /// <see cref="SqlSchema.Unversioned"/> when it has none, <see cref="SqlSignatures.Unknown"/> before version 3.
+    /// </summary>
     /// <exception cref="SqlStatementException">SQL Server couldn't be reached or refused the provisioner.</exception>
-    Task<int> SchemaVersionAsync(string provisionerConnectionString, CancellationToken ct);
+    Task<SqlSetupHealth> SetupHealthAsync(string provisionerConnectionString, CancellationToken ct);
 }
 
 /// <summary><c>POST /sql/{instance}/{grant}</c> with <c>{ sql, parameters }</c> → <c>{ rows, truncated, recordsAffected }</c>.</summary>
@@ -128,7 +153,9 @@ sealed partial class SqlEndpoint(BrokerState state, ISqlGateway gateway, IOption
 
     /// <summary>
     /// <c>GET /sql-schema/{service}</c>, device-signed: the version of the Tiresias setup in the
-    /// service's database → <c>{ version, required, recommended }</c>, for <c>tir doctor</c>.
+    /// service's database and whether its procedures are still signed →
+    /// <c>{ version, required, recommended, signatures }</c>, for <c>tir doctor</c>. <c>signatures</c> is
+    /// <c>intact</c>, <c>missing</c> or <c>mismatch</c>, or <c>null</c> for a setup older than the check.
     /// </summary>
     public async Task<IResult> HandleSchemaAsync(HttpContext context, string service)
     {
@@ -140,9 +167,10 @@ sealed partial class SqlEndpoint(BrokerState state, ISqlGateway gateway, IOption
         {
             try
             {
-                var version = await gateway.SchemaVersionAsync(allowed!.TakeSecret(), context.RequestAborted);
-                allowed.Complete(StatusCodes.Status200OK, $"version {version}");
-                return Results.Ok(new { version, required = SqlSchema.Required, recommended = SqlSchema.Recommended });
+                var health = await gateway.SetupHealthAsync(allowed!.TakeSecret(), context.RequestAborted);
+                var signatures = health.Signatures == SqlSignatures.Unknown ? null : health.Signatures.ToString().ToLowerInvariant();
+                allowed.Complete(StatusCodes.Status200OK, signatures is null ? $"version {health.Version}" : $"version {health.Version}, signatures {signatures}");
+                return Results.Ok(new { version = health.Version, required = SqlSchema.Required, recommended = SqlSchema.Recommended, signatures });
             }
             catch (SqlStatementException e)
             {
@@ -187,7 +215,7 @@ sealed record SqlRequest(string Sql, Dictionary<string, JsonElement>? Parameters
 sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, IDisposable
 {
     readonly SemaphoreSlim gate = new(1, 1);
-    readonly Dictionary<(string LeaseId, string Instance, string Grant), (string Provisioner, string Temporary, DateTimeOffset ExpiresAt)> logins = [];
+    readonly Dictionary<(string LeaseId, string Instance, string Grant), (string Provisioner, string Temporary, DateTimeOffset ExpiresAt, int SchemaVersion)> logins = [];
     readonly HashSet<string> endedLeases = [];
 
     public async Task<SqlResult> QueryAsync(SqlLeaseTarget target, SqlQuery query, CancellationToken ct)
@@ -250,9 +278,9 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
         }
     }
 
-    public async Task EndLeaseAsync(string leaseId)
+    public async Task EndLeaseAsync(string leaseId, string reason)
     {
-        List<string> provisioners;
+        List<(string Provisioner, int SchemaVersion)> provisioners;
         await gate.WaitAsync();
         try
         {
@@ -262,14 +290,16 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
             var ended = logins.Where(l => l.Key.LeaseId == leaseId).ToArray();
             foreach (var (key, _) in ended)
                 logins.Remove(key);
-            provisioners = ended.Select(l => l.Value.Provisioner).Distinct().ToList();
+            // The version read when the login was issued: a database upgraded mid-lease logs "ended" until its next login.
+            provisioners = ended.GroupBy(l => l.Value.Provisioner, StringComparer.Ordinal)
+                .Select(g => (g.Key, g.Min(l => l.Value.SchemaVersion))).ToList();
         }
         finally
         {
             gate.Release();
         }
 
-        foreach (var provisioner in provisioners)
+        foreach (var (provisioner, schemaVersion) in provisioners)
         {
             try
             {
@@ -277,6 +307,8 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
                 await connection.OpenAsync();
                 await using var command = new SqlCommand("tir.EndLease", connection) { CommandType = CommandType.StoredProcedure };
                 command.Parameters.Add("@LeaseId", SqlDbType.VarChar, 32).Value = leaseId;
+                if (SqlSchema.EndReason(schemaVersion, reason) is { } sqlReason)
+                    command.Parameters.Add("@Reason", SqlDbType.VarChar, 16).Value = sqlReason;
                 await command.ExecuteNonQueryAsync();
             }
             catch (Exception e)
@@ -286,13 +318,22 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
         }
     }
 
-    public async Task<int> SchemaVersionAsync(string provisionerConnectionString, CancellationToken ct)
+    public async Task<SqlSetupHealth> SetupHealthAsync(string provisionerConnectionString, CancellationToken ct)
     {
         try
         {
             await using var connection = new SqlConnection(AsBroker(provisionerConnectionString));
             await connection.OpenAsync(ct);
-            return await SchemaVersionAsync(connection, ct);
+            try
+            {
+                return await SetupHealthAsync(connection, withSignatures: true, ct);
+            }
+            catch (SqlException e) when (e.Number == 8144)
+            {
+                // Too many arguments: a version 2 tir.SchemaVersion, which has no @Signatures.
+                // Tests/SqlSetup/upgrade.sql proves a v2 procedure raises exactly 8144 here.
+                return await SetupHealthAsync(connection, withSignatures: false, ct);
+            }
         }
         catch (SqlException e)
         {
@@ -301,20 +342,29 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
     }
 
     /// <summary>Error 2812: no such procedure, a database set up before the version was stamped.</summary>
-    static async Task<int> SchemaVersionAsync(SqlConnection connection, CancellationToken ct)
+    static async Task<SqlSetupHealth> SetupHealthAsync(SqlConnection connection, bool withSignatures, CancellationToken ct)
     {
         await using var command = new SqlCommand("tir.SchemaVersion", connection) { CommandType = CommandType.StoredProcedure };
         var version = command.Parameters.Add("@Version", SqlDbType.Int);
         version.Direction = ParameterDirection.Output;
+        var signatures = withSignatures ? command.Parameters.Add("@Signatures", SqlDbType.VarChar, 16) : null;
+        if (signatures is not null)
+            signatures.Direction = ParameterDirection.Output;
         try
         {
             await command.ExecuteNonQueryAsync(ct);
         }
         catch (SqlException e) when (e.Number == 2812)
         {
-            return SqlSchema.Unversioned;
+            return new(SqlSchema.Unversioned, SqlSignatures.Unknown);
         }
-        return version.Value is int stamped ? stamped : SqlSchema.Unversioned;
+        return new(version.Value is int stamped ? stamped : SqlSchema.Unversioned, signatures?.Value switch
+        {
+            "intact" => SqlSignatures.Intact,
+            "missing" => SqlSignatures.Missing,
+            "mismatch" => SqlSignatures.Mismatch,
+            _ => SqlSignatures.Unknown,
+        });
     }
 
     static string OneLine(string value) => value.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
@@ -342,7 +392,7 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
             await using var connection = new SqlConnection(AsBroker(target.ProvisionerConnectionString));
             await connection.OpenAsync(ct);
             // Before creating anything, so a database whose setup is too old fails here, not mid-lease.
-            var schema = await SchemaVersionAsync(connection, ct);
+            var schema = (await SetupHealthAsync(connection, withSignatures: false, ct)).Version;
             // The instance comes from the request path and the database from the sealed connection string: one line each in the log.
             var problem = OneLine(SqlSchema.Describe(schema, connection.Database));
             switch (SqlSchema.Assess(schema))
@@ -375,7 +425,7 @@ sealed class SqlServerGateway(ILogger<SqlServerGateway> logger) : ISqlGateway, I
                 ApplicationName = ApplicationName,
             }.ConnectionString;
             var expiresAt = new DateTimeOffset(expires, TimeSpan.Zero);
-            logins[key] = (target.ProvisionerConnectionString, temporary, expiresAt);
+            logins[key] = (target.ProvisionerConnectionString, temporary, expiresAt, schema);
             return (temporary, expiresAt);
         }
         finally

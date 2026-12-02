@@ -92,10 +92,60 @@ public class SqlServerSetupPlanTests
     public void The_shipped_scripts_split_with_the_variables_the_app_sets(string name)
     {
         var path = Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", name);
-        var variables = new Dictionary<string, string> { ["Database"] = "AppDb", ["ProvisionerPassword"] = "p", ["SigningCertPassword"] = "s" };
-        var batches = SqlServerSetupPlanner.Batches(File.ReadAllText(path), variables);
+        var batches = SqlServerSetupPlanner.Batches(File.ReadAllText(path), Plan().ScriptVariables("p", "s"));
         Assert.That(batches, Has.Count.GreaterThan(1));
         Assert.That(string.Concat(batches), Does.Not.Contain("$("));
+    }
+
+    [Test]
+    public void Every_variable_in_the_shipped_scripts_is_one_the_app_sets()
+    {
+        var variables = Plan().ScriptVariables("p", "s");
+        foreach (var name in new[] { "01-tiresias-setup.sql", "02-tiresias-cleanup-job.sql" })
+        {
+            var used = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", name)), @"\$\((\w+)\)")
+                .Select(m => m.Groups[1].Value).Distinct();
+            Assert.That(used, Is.SubsetOf(variables.Keys), name);
+        }
+    }
+
+    [Test]
+    public void The_lease_log_defaults_are_the_ones_the_docs_and_the_cleanup_script_name()
+    {
+        var plan = Plan();
+        Assert.That((plan.LeaseRetentionDays, plan.CleanupMinutes), Is.EqualTo((90, 15)));
+        var variables = plan.ScriptVariables("p", "s");
+        Assert.That((variables["RetainDays"], variables["CleanupMinutes"]), Is.EqualTo(("90", "15")));
+
+        var documented = $"RetainDays={plan.LeaseRetentionDays} CleanupMinutes={plan.CleanupMinutes}";
+        Assert.That(File.ReadAllText(Path.Combine(RepoRoot(), "docs", "databases.md")), Does.Contain(documented));
+        Assert.That(File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "02-tiresias-cleanup-job.sql")), Does.Contain(documented));
+    }
+
+    [Test]
+    public void The_lease_log_settings_reach_the_cleanup_job()
+    {
+        var plan = Plan() with { LeaseRetentionDays = 0, CleanupMinutes = 5 };
+        var script = string.Concat(SqlServerSetupPlanner.Batches(
+            File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "02-tiresias-cleanup-job.sql")), plan.ScriptVariables("p", "s")));
+        Assert.That(script, Does.Contain("EXEC tir.DropExpired @RetainDays = 0;").And.Contain("@freq_subday_interval = 5,"));
+    }
+
+    [TestCase(-1, 0, 0, 1)]
+    [TestCase(1_000_000, 1_000_000, SqlServerSetupPlan.MaxLeaseRetentionDays, SqlServerSetupPlan.MaxCleanupMinutes)]
+    [TestCase(30, 60, 30, 60)]
+    public void The_lease_log_settings_stay_in_the_range_the_scripts_accept(int days, int minutes, int expectedDays, int expectedMinutes)
+    {
+        var plan = Plan() with { LeaseRetentionDays = days, CleanupMinutes = minutes };
+        Assert.That((plan.LeaseRetentionDays, plan.CleanupMinutes), Is.EqualTo((expectedDays, expectedMinutes)));
+    }
+
+    [Test]
+    public void The_cleanup_script_refuses_the_same_range_the_plan_clamps_to()
+    {
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "02-tiresias-cleanup-job.sql"));
+        Assert.That(script, Does.Contain($"NOT BETWEEN 1 AND {SqlServerSetupPlan.MaxCleanupMinutes}")
+            .And.Contain($"NOT BETWEEN 0 AND {SqlServerSetupPlan.MaxLeaseRetentionDays}"));
     }
 
     static string RepoRoot()

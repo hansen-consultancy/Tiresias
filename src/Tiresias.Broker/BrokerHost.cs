@@ -76,10 +76,10 @@ public static class BrokerHost
         var sqlGateway = app.Services.GetRequiredService<ISqlGateway>();
         var ravenClients = app.Services.GetRequiredService<RavenClients>();
         var anchoring = app.Services.GetService<AuditAnchoring>();
-        app.Services.GetRequiredService<BrokerState>().LeaseEnded += leaseId =>
+        app.Services.GetRequiredService<BrokerState>().LeaseEnded += (leaseId, reason) =>
         {
             ravenClients.EndLease(leaseId);
-            _ = sqlGateway.EndLeaseAsync(leaseId);
+            _ = sqlGateway.EndLeaseAsync(leaseId, reason);
             if (anchoring is not null)
                 _ = anchoring.AnchorAsync();
         };
