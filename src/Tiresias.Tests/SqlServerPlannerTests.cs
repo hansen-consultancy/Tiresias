@@ -98,6 +98,24 @@ public class SqlServerPlannerTests
     }
 
     [Test]
+    public void An_enrolled_database_taken_off_the_allowlist_is_allowed_again_without_enrolling()
+    {
+        var plan = Plan(WithBroker(Facts(Db("AppDb", SqlDatabaseKind.Enrolled, allowed: false)))
+            with { Secrets = [new("appdb-provisioner", "sql.example.com", "Tiresias", SignsIn: true)] });
+        Assert.That(plan.Problems, Is.Empty);
+        Assert.That(Actions(plan), Does.Contain(SqlSetupAction.AllowDatabase).And.Not.Contain(SqlSetupAction.Enroll).And.Not.Contain(SqlSetupAction.Reenroll));
+    }
+
+    [TestCase("Ti'resias")]
+    [TestCase("Ti]resias")]
+    public void An_observed_broker_database_the_scripts_cant_quote_is_refused(string broker)
+    {
+        var plan = Plan(WithBroker(Facts()) with { BrokerDatabases = [broker] });
+        Assert.That(plan.Service, Is.Null);
+        Assert.That(plan.Problems.Single().Message, Does.Contain(broker).And.Contain("rename it"));
+    }
+
+    [Test]
     public void A_command_to_run_by_hand_quotes_the_names_it_carries()
     {
         var plan = Plan(Facts(Db("AppDb"), Db("O'Brien", SqlDatabaseKind.PerDatabase, triggers: ["audit_ddl"])),

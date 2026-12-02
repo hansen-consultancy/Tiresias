@@ -243,8 +243,8 @@ public static class SqlServerSetupPlanner
                 ? $"Create the broker database {broker} (01-tiresias-broker.sql)."
                 : $"Bring the broker database {broker} up to date and sign its procedures again (01-tiresias-broker.sql)"
                     + (facts.CleanupLoginUsable ? "." : "; enable tiresias_cleanup, which the cleanup jobs run as."));
-            // 3. The allowlist.
-            foreach (var d in adopted.Append(enrol).OfType<SqlDatabaseFact>().DistinctBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+            // 3. The allowlist. The target too when already enrolled: a disallowed database keeps its enrolment but leases nothing.
+            foreach (var d in adopted.Append(target).DistinctBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
                 if (!d.Allowed && !facts.Allowlist.Any(e => SqlDatabaseNames.Matches(e, d.Name)))
                     Step(SqlSetupAction.AllowDatabase, $"Allow {d.Name} on the broker (tir.AllowDatabase, exact).", d.Name);
             // 4-5. Adopt, enrol.
@@ -330,6 +330,9 @@ public static class SqlServerSetupPlanner
                 if (named is not null && !SameName(named, facts.BrokerDatabases[0]))
                     Problem($"This server's broker database is {facts.BrokerDatabases[0]}, not {named}: an instance has one.");
                 broker = facts.BrokerDatabases[0];
+                // The scripts bracket and quote it unescaped, like a typed name.
+                if (!DatabasePattern.IsMatch(broker))
+                    Problem($"This server's broker database '{broker}' has ], [, ' or a control character in its name, which setup can't handle: rename it.");
             }
             else if (facts.BrokerMasterObjectsExist)
                 Problem("master has the broker's certificate or login tiresias_broker_signer, but no broker database is online: bring it online, or drop master's tiresias_broker_signer login and tiresias_broker_signing certificate.");
