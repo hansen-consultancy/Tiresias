@@ -487,6 +487,8 @@ public partial class App : Application
     {
         shells.Clear();
         nugetAllowed.Clear();
+        placeholdersAllowed.Clear();
+        _ = PlaceholderMinter.RevokeAsync(heldPlaceholders.Release());
         _ = PlaceholderMinter.RevokeAsync(shellPlaceholders.Release((_, _) => false));
         _ = PlaceholderMinter.RevokeAsync(devcontainerTickets.Clear());
     }
@@ -626,6 +628,8 @@ public partial class App : Application
                 return await ShellEnvironmentAsync(request, caller, ct);
             case ControlRequest.NuGetCredential:
                 return await NuGetCredentialAsync(request, caller, ct);
+            case ControlRequest.Placeholder:
+                return await PlaceholderForAsync(request, caller, ct);
             case ControlRequest.Unlock:
                 var (ok, message) = await Dispatcher.InvokeAsync(() => UnlockAsync(PromptReason.ProgramAsked(TirCaller(caller).Image), interactive: false)).Task.Unwrap();
                 return new(ok, message);
@@ -880,6 +884,82 @@ public partial class App : Application
         if (outcome == NuGetOutcome.Denied)
             return new(true, Approved: false);
         return new(true, Approved: true, Username: source.Username, Password: variable.Value);
+    }
+
+    /// <summary><c>tir env get</c> approvals for each program and variable until Tiresias locks.</summary>
+    readonly PlaceholderConsent placeholdersAllowed = new();
+
+    /// <summary>Placeholders <c>tir env get</c> handed out, revoked when Tiresias locks.</summary>
+    readonly HeldPlaceholders heldPlaceholders = new();
+
+    /// <summary>
+    /// <c>tir env get NAME</c>: a placeholder for a running program that keeps it (a desktop app's
+    /// extension), for a variable delivered as one. The program asking is <c>tir</c>'s parent, never
+    /// anything <c>tir</c> says. A variable handed out as its value is refused: this never prints one.
+    /// </summary>
+    async Task<ControlReply> PlaceholderForAsync(ControlRequest request, PipeClient caller, CancellationToken ct)
+    {
+        if (request.Names is not [var name])
+            return new(false, Text.Get("Get_OneName"));
+        if (!IsExpectedHelper(caller, "tir.exe") || caller.ProcessId is not { } pid || ProcessTree.ParentOf(pid) is not { } program)
+            return new(false, Text.Get("Shell_Unrecognised"));
+        var policy = await Guard.CheckAsync(program.Program, caller.Image, ct);
+        ControlReply Refuse(string why)
+        {
+            Host.RecordPolicyRefusal(PlaceholderActivity.Consumer, PlaceholderActivity.Service, program.Program, caller.Image, why);
+            return new(true, why, Approved: false);
+        }
+        if (policy.Refusal is { } refused)
+            return Refuse(refused);
+        if (!host!.Keys.IsUnlocked)
+        {
+            var (unlocked, message) = await Dispatcher.InvokeAsync(() => UnlockAsync(PromptReason.ProgramAsked(program.Program), interactive: false)).Task.Unwrap();
+            if (!unlocked)
+                return new(false, message);
+        }
+        if (host.Keys.Hello is not { } hello)
+            return new(false, Text.Get("Environment_Locked"));
+        var snapshot = await Task.Run(() => EnvironmentStore.ReadForDelivery(hello), ct);
+        var endpoint = PlaceholderMinter.Endpoint;
+        var (variable, access, notGiven) = PlaceholderRequest.Resolve(snapshot.Environment, request.Directory, name, endpoint);
+        if (variable is null || access is null)
+        {
+            var outcome = notGiven ?? PlaceholderOutcome.NotSealed;
+            host.RecordPlaceholder(outcome, program.Program, program.ProcessId, name);
+            return new(true, Text.Format(outcome == PlaceholderOutcome.NotSealed ? "Get_NotSealed" : "Get_NotPlaceholder", name), Approved: false);
+        }
+        var (answer, why) = await placeholdersAllowed.DecideAsync(program.Program, access, policy,
+            () => consent!.AskEnvironmentPlaceholderAsync(program.Program, program.ProcessId, access, ct),
+            async () =>
+            {
+                var current = await Guard.CheckAsync(program.Program, caller.Image, ct);
+                return host.Keys.Hello == hello ? current : current with { Refusal = Text.Get("Environment_Locked") };
+            },
+            snapshot.EnsureCurrent);
+        if (why is not null)
+            return Refuse(why);
+        host.RecordPlaceholder(answer, program.Program, program.ProcessId, variable.Name);
+        if (answer == PlaceholderOutcome.Denied)
+            return new(true, Approved: false);
+        DateTimeOffset? expiresAt = null;
+        var delivery = await snapshot.DeliverAsync([variable], endpoint,
+            async (placeholder, _) =>
+            {
+                var minted = await PlaceholderMinter.MintAsync(hello, placeholder,
+                    $"get:{System.IO.Path.GetFileNameWithoutExtension(program.Program)}", $"{program.Program} ({program.ProcessId})");
+                expiresAt = minted.ExpiresAt;
+                return minted;
+            },
+            PlaceholderMinter.RevokeAsync, ct, () => host.Keys.Hello == hello);
+        var tokens = EnvironmentDelivery.Placeholders(delivery.Variables.Values).ToArray();
+        if (tokens.Length == 0)
+            return new(false, Note(delivery, []) ?? Text.Format("Get_NotPlaceholder", name));
+        if (!heldPlaceholders.Hold(tokens, () => host.Keys.Hello == hello))
+        {
+            await PlaceholderMinter.RevokeAsync(tokens);
+            return new(false, Text.Get("Environment_Locked"));
+        }
+        return new(true, Approved: true, Variables: delivery.Variables, ExpiresAt: expiresAt);
     }
 
     void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)

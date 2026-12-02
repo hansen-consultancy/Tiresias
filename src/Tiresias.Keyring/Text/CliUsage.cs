@@ -107,6 +107,11 @@ static class CliUsage
         tir env placeholder remove <NAME>
             Hand a sealed API key out as a placeholder for a vault service instead of its value, with
             the forwarder's address in the tool's base-URL variable (OPENAI_API_KEY: OPENAI_BASE_URL).
+        tir env get <NAME> [--json]
+            Prints a placeholder for NAME and its base-URL variable (NAME=value lines; --json adds
+            when it expires) for the program that runs it, after you allow that program in the app,
+            once or until Tiresias locks. For a program already running that keeps it, such as a
+            desktop app's extension. Only for a variable handed out as a placeholder: never a value.
         tir env config add <NAME>
         tir env config list
         tir env config remove <NAME>

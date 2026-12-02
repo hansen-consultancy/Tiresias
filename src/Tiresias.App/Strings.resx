@@ -191,6 +191,24 @@
   <data name="Environment_DevcontainerTicket" xml:space="preserve">
     <value>{0} (lets the devcontainer for {1} ask for sealed variables until Tiresias locks)</value>
   </data>
+  <data name="Consent_Get_Heading" xml:space="preserve">
+    <value>Give {0} a placeholder for {1}?</value>
+  </data>
+  <data name="Consent_Get_ListLabel" xml:space="preserve">
+    <value>The program keeps it until it expires (at most 10 hours) or Tiresias locks:</value>
+  </data>
+  <data name="Consent_Get_Note" xml:space="preserve">
+    <value>The program sends it to the service through Tiresias, which swaps in the real key on the way out. The real key never leaves Tiresias; anything the program passes the placeholder to can use it too.</value>
+  </data>
+  <data name="Get_NotSealed" xml:space="preserve">
+    <value>{0} is not sealed for this folder. See tir env list.</value>
+  </data>
+  <data name="Get_NotPlaceholder" xml:space="preserve">
+    <value>{0} is handed out as its value, which tir env get never prints. Hand it out as a placeholder: tir env placeholder add {0} &lt;service&gt;.</value>
+  </data>
+  <data name="Get_OneName" xml:space="preserve">
+    <value>tir env get takes one variable name.</value>
+  </data>
   <data name="Consent_NuGet_Heading" xml:space="preserve">
     <value>Give a NuGet feed's token to {0}?</value>
   </data>

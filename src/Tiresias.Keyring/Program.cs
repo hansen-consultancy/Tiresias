@@ -29,6 +29,7 @@ try
         ("ai", _) => Commands.Ai(line),
         ("secrets", _) => SecretsCommand.Run(line),
         ("env", "shell") => await EnvCommand.ShellAsync(line),
+        ("env", "get") => await EnvCommand.GetAsync(line),
         ("env", _) => EnvCommand.Run(line),
         ("run", _) => await EnvCommand.RunCommandAsync(line),
         ("decoys", _) => DecoysCommand.Run(line),

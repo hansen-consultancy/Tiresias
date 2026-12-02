@@ -19,6 +19,12 @@ its section below.
 
 ### Added
 
+- **`tir env get NAME` hands a running program a placeholder.** For a program `tir run` can't start,
+  such as a desktop app's extension: it runs `tir env get NAME --json` once, keeps the placeholder
+  and base URL, and asks again after a 401. You allow the program in the app, once or until
+  Tiresias locks, and every request is in the activity log. Only for a variable handed out as a
+  placeholder: it never prints a value, and the placeholders are revoked when Tiresias locks.
+  [For a program that is already running](docs/environment-variables.md#for-a-program-that-is-already-running)
 - **SQL Server keeps a lease log.** The database keeps a row for every temporary login after its
   lease ends: when, why (ended, killed by a revoke or another device, expired, or dropped by hand)
   and how many open sessions were killed. The cleanup job purges ended rows after 90 days; on Express, which has no
