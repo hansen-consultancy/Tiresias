@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Tiresias.Broker;
 using Tiresias.Client;
 using Tiresias.Crypto;
 using Tiresias.Transport;
@@ -8,7 +9,7 @@ using Tiresias.Vault;
 
 namespace Tiresias.Agent;
 
-/// <summary>What an unlock did. <see cref="Notes"/> are per-secret remarks (a secret this Hello credential can't open).</summary>
+/// <summary>What an unlock did. <see cref="Notes"/> are per-secret remarks (a secret this Hello credential can't open, why the broker rejected one).</summary>
 public sealed record UnlockResult(bool Ok, string Message, IReadOnlyList<string> Accepted, IReadOnlyList<string> Rejected, IReadOnlyList<string> Notes);
 
 /// <summary>
@@ -53,8 +54,10 @@ public static class LeaseControl
             return Failed($"DEKs not accepted: {seal.Describe()}");
 
         KeyringStore.Lease = lease;
+        var rejected = Strings(result.GetProperty("rejected"));
+        notes.AddRange(Rejections(rejected, result, vault));
         return new(true, $"Lease {offer.LeaseId} open until {offer.HardCapAt.ToLocalTime():HH:mm}.",
-            Strings(result.GetProperty("accepted")), Strings(result.GetProperty("rejected")), notes);
+            Strings(result.GetProperty("accepted")), rejected, notes);
 
         UnlockResult Failed(string message) => new(false, message, [], [], notes);
     }
@@ -88,7 +91,7 @@ public static class LeaseControl
         if (accepted.Length > 0)
             lines.Add($"Added to lease {lease.LeaseId}: {string.Join(", ", accepted)}.");
         if (rejected.Length > 0)
-            lines.Add($"Rejected: {string.Join(", ", rejected)}.");
+            lines.Add($"Rejected: {string.Join(" ", Rejections(rejected, result, vault))}");
         return string.Join(" ", [.. lines, .. notes]);
     }
 
@@ -172,6 +175,30 @@ public static class LeaseControl
         KeyringStore.ChainHead = result.Head;
         return null;
     }
+
+    static IEnumerable<string> Rejections(string[] rejected, JsonElement sealResult, VaultDocument vault)
+    {
+        var reasons = sealResult.TryGetProperty("reasons", out var r) && r.ValueKind == JsonValueKind.Object
+            ? r.Deserialize<Dictionary<string, SealRejection>>(JsonSerializerOptions.Web) ?? []
+            : [];
+        return rejected.Select(slug => Rejection(slug, reasons.GetValueOrDefault(slug), vault.FindSecret(slug)?.Version));
+    }
+
+    /// <summary>One line on why the broker rejected <paramref name="slug"/>, comparing its copy with this vault's <paramref name="localVersion"/>.</summary>
+    internal static string Rejection(string slug, SealRejection? why, int? localVersion) => why switch
+    {
+        { Reason: "not-in-vault" } =>
+            $"{slug}: rejected, the broker's vault doesn't have it; the broker hasn't loaded the latest vault.json (its Activity says why).",
+        { Reason: "rolled-back", Version: { } mark } =>
+            $"{slug}: rejected, this vault's copy is older than version {mark}, which the broker already served (an older vault.json restored?).",
+        { Reason: "does-not-open", Version: { } served } when localVersion is { } local && local != served =>
+            $"{slug}: rejected, the broker still has version {served} and this vault {local}; the broker hasn't loaded the latest vault.json (its Activity says why).",
+        { Reason: "does-not-open" } =>
+            $"{slug}: rejected, its key doesn't open the broker's copy; its services may have changed without your approval.",
+        { Reason: "dek-unreadable" } =>
+            $"{slug}: rejected, the broker couldn't open the key sealed to this lease.",
+        _ => $"{slug}: rejected by the broker.",
+    };
 
     static string[] Strings(JsonElement array) => array.EnumerateArray().Select(e => e.GetString()!).ToArray();
 }

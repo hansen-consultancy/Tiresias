@@ -10,6 +10,11 @@ its section below.
 
 ### Fixed
 
+- **The broker service no longer refuses a changed vault without saying why.** When it can't read
+  `vault.json`, or refuses it (an older copy restored, services changed without your approval), it
+  now records why in Activity, and tries again at the next unlock instead of keeping the old vault
+  until the file changes again. `tir unlock` and the app also say why the broker rejected each
+  secret, for example that it still has an older version because it hasn't loaded the latest vault.
 - **Checking for updates no longer fails with "GitHub didn't answer"** when GitHub's API rate limit
   for your network is used up. The app now reads the update straight from the release's files, which
   that limit doesn't count. Apps from before this release still check the old way, so install this

@@ -415,6 +415,56 @@ public class BrokerStateTests
         var approval = vault.ApprovalKey(offer.LeaseId);
         var result = restarted.Seal(offer.LeaseId, boxes, approval, LeaseSeal.Sign(signingKey, offer.LeaseId, approval, boxes)).Result!;
         Assert.That(result.Rejected, Is.EqualTo(new[] { "llm-read" }), "the older secret stays out");
+        Assert.That(result.Reasons!["llm-read"], Is.EqualTo(new SealRejection("rolled-back", 2)));
+    }
+
+    [Test]
+    public void A_secret_left_out_at_a_reload_is_audited_once()
+    {
+        using var signingKey = Key.Create(SignatureAlgorithm.Ed25519);
+        var marks = new HighWaterMarks(auditPath + ".marks", signingKey.PublicKey);
+        marks.Save(new Dictionary<string, int> { ["llm-read"] = 2 });
+        var without = vault.Document with { Secrets = [.. vault.Document.Secrets.Where(s => s.Slug != "llm-read")] };
+        using var broker = StartWithMarks(without, marks);
+
+        Assert.That(broker.ReplaceVault(vault.Document).Refused, Is.False);
+        Assert.That(broker.ReplaceVault(vault.Document).Refused, Is.False);
+
+        Assert.That(AuditLines(), Has.Exactly(1).Contains("secret-rolled-back: llm-read; left out"));
+    }
+
+    [Test]
+    public void A_seal_says_why_each_secret_was_rejected_and_audits_it()
+    {
+        var offer = state.BeginLease("laptop").Offer;
+        var newer = SecretEnvelope.Seal("llm-read", 2, "Bearer sk-read-2"u8, [vault.Tpm], PolicyBinding.Hash(vault.Document, "llm-read"));
+        var boxes = new Dictionary<string, byte[]>
+        {
+            ["llm-read"] = vault.SealDek(offer, "llm-read", SecretEnvelope.UnwrapDek(newer, vault.Tpm)!),
+            ["httpbin"] = vault.SealDek(offer, "httpbin", new byte[32]),
+            ["llm-write"] = [1, 2, 3],
+        };
+
+        var result = state.Seal(offer.LeaseId, boxes, vault.ApprovalKey(offer.LeaseId)).Result!;
+
+        Assert.That(result.Rejected, Is.EquivalentTo(new[] { "llm-read", "httpbin", "llm-write" }));
+        Assert.That(result.Reasons, Is.EquivalentTo(new Dictionary<string, SealRejection>
+        {
+            ["llm-read"] = new("does-not-open", 1),
+            ["httpbin"] = new("not-in-vault"),
+            ["llm-write"] = new("dek-unreadable"),
+        }));
+        Assert.That(AuditLines(), Has.Exactly(1).Contains("seal-rejected: llm-read; does-not-open, broker has version 1"));
+        Assert.That(AuditLines(), Has.Exactly(1).Contains("seal-rejected: httpbin; not-in-vault"));
+    }
+
+    [Test]
+    public void An_unreadable_vault_is_audited()
+    {
+        var offer = OpenLease();
+        state.VaultUnreadable("x is an invalid start of a value");
+        Assert.That(AuditLines(), Has.Exactly(1).Contains("vault-unreadable: x is an invalid start of a value; vault reload refused")
+            .And.Contains(offer.LeaseId));
     }
 
     [Test]
