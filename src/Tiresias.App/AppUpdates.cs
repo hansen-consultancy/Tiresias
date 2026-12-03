@@ -33,7 +33,14 @@ sealed class AppUpdates(App app, TrayController tray) : IDisposable
 
     public void Start()
     {
-        manager = new UpdateManager(new GithubSource(AppBuild.Repository, accessToken: null, prerelease: UpdatePlan.FollowsPrereleases(CurrentVersion)));
+        // A stable build reads the Latest release's feed and packages straight off github.com, which
+        // GitHub's API rate limit (60 requests an hour per address, shared with everything else on the
+        // network) doesn't count. Latest is always the newest app release: release.yml never marks a
+        // package release Latest. Preview builds need the API to see pre-releases.
+        IUpdateSource source = UpdatePlan.FollowsPrereleases(CurrentVersion)
+            ? new GithubSource(AppBuild.Repository, accessToken: null, prerelease: true)
+            : new SimpleWebSource($"{AppBuild.Repository}/releases/latest/download/");
+        manager = new UpdateManager(source);
         if (!manager.IsInstalled)
         {
             // Run from a build folder (dotnet run, dotnet publish): there is nothing to update in place.

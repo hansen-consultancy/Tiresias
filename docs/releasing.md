@@ -26,7 +26,8 @@ restarts.
    ```
 
    A version with a `-` (a preview) is published as a GitHub pre-release. Preview builds of the app
-   update to preview releases; stable builds only to stable ones.
+   update to preview releases; stable builds only to stable ones. A stable app release is marked
+   **Latest** and a package release never is: stable apps update from the Latest release's files.
 3. **Check the run.** For the app, the **Verify signatures** step lists each signed file and its
    signer.
 4. **Check the release** on GitHub. An app release carries, for x64, `TiresiasApp-win-Setup.exe`

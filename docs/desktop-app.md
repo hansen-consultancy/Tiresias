@@ -211,6 +211,10 @@ The goal is one command or one download, then a first-run wizard:
 
 - **Where from:** this repository's GitHub Releases, from the `app-v*` tags that
   `.github/workflows/app-release.yml` publishes. They are separate from the NuGet `v*` releases.
+  A stable build reads `releases/latest/download/releases.win.json` on github.com, so only an app
+  release is ever marked Latest, and its check isn't counted against GitHub's API rate limit (60 an
+  hour per address, shared with everything else behind it). A preview build asks the API, which
+  lists pre-releases.
   The installer is `TiresiasApp-win-Setup.exe` on each app release (`TiresiasApp-win-arm64-Setup.exe`
   for Windows on Arm, which then runs natively rather than emulated). It installs per user, with no
   admin rights, into `%LOCALAPPDATA%\TiresiasApp`, and `tir.exe` sits next to `Tiresias.exe`.
