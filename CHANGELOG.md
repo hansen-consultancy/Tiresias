@@ -8,6 +8,13 @@ its section below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Checking for updates no longer fails with "GitHub didn't answer"** when GitHub's API rate limit
+  for your network is used up. The app now reads the update straight from the release's files, which
+  that limit doesn't count. Apps from before this release still check the old way, so install this
+  one by hand if the check keeps failing.
+
 ## [0.8.0] - 2026-12-03
 
 ### Upgrade

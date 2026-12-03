@@ -178,7 +178,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           v="${{ steps.meta.outputs.version }}"
-          pre=""; [ "${{ steps.meta.outputs.prerelease }}" = "true" ] && pre="--prerelease"
+          # A stable release is marked Latest: installed stable apps read releases/latest/download.
+          pre="--latest"; [ "${{ steps.meta.outputs.prerelease }}" = "true" ] && pre="--prerelease"
           # Only this version's files: the downloaded previous package is already on its own release.
           mapfile -d '' files < <(find Releases -maxdepth 1 -type f \( -name "*$v*" -o -name "*-Setup.exe" -o -name "*-Portable.zip" -o -name "releases.*.json" -o -name "RELEASES*" -o -name "assets.*.json" \) -print0)
           files+=(tir-remote-assets/*)
