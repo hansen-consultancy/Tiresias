@@ -8,6 +8,8 @@ its section below.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
 ### Upgrade
 
 - **SQL Server: upgrade every broker first, then move each server to one broker database (schema
@@ -838,7 +840,8 @@ were published as 0.2.0 and are unchanged.
   - `Tiresias.Core` is the vault, the trust chain, grants, leases and the audit log.
   - `Tiresias.Protocol` holds the wire formats.
 
-[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.1...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.8.0...HEAD
+[0.8.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.1...app-v0.8.0
 [0.7.1]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.0...app-v0.7.1
 [0.7.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.6.0...app-v0.7.0
 [0.6.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.5.0...app-v0.6.0
