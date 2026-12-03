@@ -195,6 +195,31 @@ no password lives in the vault. Before it changes anything, `01-tiresias-broker.
 broker database is owned by a sysadmin, is not `TRUSTWORTHY`, has no DDL triggers, and that no one
 but its owner can change it; it refuses (50015) otherwise. If the key no longer signs (a restore to
 another instance), the app offers to replace it and enrols every database again.
+### Open in SSMS
+
+`tir sql ssms <service> [--ceiling <grant>] [--purpose <text>]`, or **Open in SSMS** on the
+Services page, starts SQL Server Management Studio signed in as far as SSMS allows: server
+(`-S`), database (`-d`) and login (`-U`) on its command line, the password on the clipboard.
+
+- **The grant is `read` by default**, unlike `tir exec`, which takes the most privileged grant under
+  its ceiling. `--ceiling write` gives `write` when it issues logins and needs no elevation;
+  otherwise SSMS gets the next grant down that does, and says so. A grant name the service doesn't
+  have is refused.
+- **It is the workday login.** SSMS gets the same `tir_<lease>_<grant>` login, and password, that
+  apps resolving `tiresias:sql/<service>/<grant>` get that day. Closing SSMS doesn't drop it; the
+  placeholder used to fetch it is revoked at once. **Locking Tiresias or Windows, or the lease's
+  end, drops the login and kills SSMS's session**: uncommitted work rolls back.
+- **The password is on the clipboard for 45 s**, copied only once SSMS has started, kept out of
+  clipboard history, cloud sync and clipboard monitors, and cleared then if the clipboard still
+  holds it. Ctrl+C in `tir`, locking or quitting the app clears it at once. Paste it into SSMS's
+  connect dialog. **Don't tick Remember password**: SSMS would keep the day's password on disk.
+- **Tick what the command line can't carry.** SSMS takes no encryption options on its command line:
+  when the login's connection string says `TrustServerCertificate=True` or `Encrypt=Mandatory`, tick
+  Trust server certificate or set Encryption in the dialog, as `tir` and the app say.
+- SSMS 21 and later are found through the Visual Studio installer, SSMS 18 to 20 through the
+  registry; the newest wins. The consent dialog shows what is asked for and is approved with Windows
+  Hello, as for any placeholder. The threat is [I-ssms-clipboard](threats/I-ssms-clipboard.md).
+
 ### Auditing with SQL Server Audit
 
 The lease log lives in the database it describes; for a record that survives a sysadmin, use SQL

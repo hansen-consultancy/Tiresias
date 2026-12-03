@@ -24,6 +24,7 @@ try
         ("grant", _) => await Commands.GrantAsync(line),
         ("elevate", _) => await Commands.ElevateAsync(line),
         ("exec", _) => await Exec.RunAsync(line),
+        ("sql", "ssms") => await SsmsCommand.RunAsync(line),
         ("doctor", _) => await Commands.DoctorAsync(line),
         ("advise", _) => Commands.Advise(line),
         ("ai", _) => Commands.Ai(line),

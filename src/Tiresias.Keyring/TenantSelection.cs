@@ -19,6 +19,7 @@ static class TenantSelection
         var known = tenants.Select(t => new TenantServices(t.Name, ServicesIn(t.VaultPath))).ToArray();
         string?[] services = command is "grant" or "elevate" or "exec" && line.At(1) is { } list
             ? [.. list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]
+            : command is "sql" && line.At(1) is "ssms" && line.At(2) is { } service ? [service]
             : [null];
         var choices = services.Select(s => TenantRouter.Resolve(known, s, line.Option("--tenant"))).ToArray();
         if (choices.FirstOrDefault(c => c.Tenant is null) is { } failed)

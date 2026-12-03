@@ -46,6 +46,10 @@ static class CliUsage
         tir grant <service> --consumer <name> --purpose <text> --for <duration> [--ceiling <grant>]
         tir elevate <service> <grant> [--for 15m]
         tir exec <service>[,<service>...] --purpose <text> [--for 1h] [--ceiling <grant>] -- <command> [args...]
+        tir sql ssms <service> [--ceiling <grant>] [--purpose <text>]
+            Opens SQL Server Management Studio as the workday lease's temporary SQL login (read
+            unless --ceiling names a wider grant), with the password on the clipboard for 45 s,
+            kept out of clipboard history. Ctrl+C clears it at once.
         tir doctor [--projects <dir>] [--surface [--refresh]] [--reach]
             Checks this device and how its credentials are delivered. --projects also looks under <dir>
             for projects without the protected provider, passwords in appsettings*.json connection

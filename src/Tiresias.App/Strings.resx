@@ -788,6 +788,16 @@ Switch to this copy, {2}, from {3}? The other copy quits first, ending its lease
   <data name="Consent_Placeholder_Note" xml:space="preserve">
     <value>After you allow it, tir asks for Windows Hello to confirm it's you.</value>
   </data>
+  <data name="Consent_Ssms_Heading" xml:space="preserve">
+    <value>Open {0} in SSMS?</value>
+    <comment>{0}: the SQL service's name</comment>
+  </data>
+  <data name="Consent_Ssms_ListLabel" xml:space="preserve">
+    <value>What SSMS gets:</value>
+  </data>
+  <data name="Consent_Ssms_Note" xml:space="preserve">
+    <value>After you allow it, SSMS starts and the login's password goes on the clipboard for 45 seconds. Don't tick Remember password in SSMS.</value>
+  </data>
   <data name="Consent_ProgramLabel" xml:space="preserve">
     <value>Asked by</value>
   </data>
@@ -3608,5 +3618,70 @@ Close them, then choose the update in the tray menu again.</value>
   </data>
   <data name="Installed_SummaryLeftovers" xml:space="preserve">
     <value>{0} left behind</value>
+  </data>
+  <data name="Services_OpenInSsms" xml:space="preserve">
+    <value>Open in SSMS</value>
+  </data>
+  <data name="Services_GetSsms" xml:space="preserve">
+    <value>Get SSMS</value>
+  </data>
+  <data name="Services_Ssms_Opened" xml:space="preserve">
+    <value>SSMS is opening on {0} as {1}. The password is on the clipboard for 45 seconds: paste it into the connect dialog.</value>
+    <comment>{0}: server and database; {1}: the temporary login</comment>
+  </data>
+  <data name="Services_Ssms_Demo" xml:space="preserve">
+    <value>Demo: SSMS would open on {0} as {1}, with the password on the clipboard.</value>
+    <comment>{0}: server and database; {1}: the temporary login</comment>
+  </data>
+  <data name="Services_Ssms_NotCopied" xml:space="preserve">
+    <value>SSMS is opening on {0} as {1}, but the clipboard was busy: try again to copy the password.</value>
+    <comment>{0}: server and database; {1}: the temporary login</comment>
+  </data>
+  <data name="Services_Ssms_NotApproved" xml:space="preserve">
+    <value>Not approved.</value>
+  </data>
+  <data name="Services_Ssms_NotInstalled" xml:space="preserve">
+    <value>SQL Server Management Studio isn't installed.</value>
+  </data>
+  <data name="Services_Ssms_NotSql" xml:space="preserve">
+    <value>{0} isn't a SQL Server service.</value>
+    <comment>{0}: the service's name</comment>
+  </data>
+  <data name="Services_Ssms_NoLoginGrant" xml:space="preserve">
+    <value>{0} has no grant that hands out a login without elevation.</value>
+    <comment>{0}: the service's name</comment>
+  </data>
+  <data name="Services_Ssms_UnknownGrant" xml:space="preserve">
+    <value>{0} has no grant {1}.</value>
+    <comment>{0}: the service's name; {1}: the grant</comment>
+  </data>
+  <data name="Services_Ssms_Locked" xml:space="preserve">
+    <value>Unlock Tiresias first.</value>
+  </data>
+  <data name="Services_Ssms_BrokerFailed" xml:space="preserve">
+    <value>No SQL login: {0}</value>
+    <comment>{0}: the broker's reason</comment>
+  </data>
+  <data name="Services_Ssms_LaunchFailed" xml:space="preserve">
+    <value>SSMS didn't start: {0}</value>
+    <comment>{0}: what failed</comment>
+  </data>
+  <data name="Services_Ssms_NoteDowngraded" xml:space="preserve">
+    <value>Using a lesser grant: the one asked for doesn't hand out a login without elevation.</value>
+  </data>
+  <data name="Services_Ssms_NoteTrust" xml:space="preserve">
+    <value>Tick Trust server certificate in the connect dialog.</value>
+  </data>
+  <data name="Services_Ssms_NoteEncrypt" xml:space="preserve">
+    <value>Set Encryption to Mandatory in the connect dialog.</value>
+  </data>
+  <data name="Services_Ssms_NoteEncryptStrict" xml:space="preserve">
+    <value>Set Encryption to Strict in the connect dialog.</value>
+  </data>
+  <data name="Services_Ssms_NoteNoDatabase" xml:space="preserve">
+    <value>No database named: SSMS connects to the login's default.</value>
+  </data>
+  <data name="Services_Ssms_NoteShared" xml:space="preserve">
+    <value>Locking ends the login and disconnects SSMS.</value>
   </data>
 </root>

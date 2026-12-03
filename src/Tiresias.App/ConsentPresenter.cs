@@ -202,6 +202,28 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
         }
     }
 
+    /// <summary>
+    /// Open in SSMS, asked from the app itself, so there is no other program for "This wasn't me" to
+    /// block. The lines are <see cref="Tiresias.Client.SsmsPlan.ConsentLines"/>: a service and a grant, no secret.
+    /// </summary>
+    public async Task<bool> AskSsmsAsync(string service, IReadOnlyList<string> lines, CancellationToken ct)
+    {
+        try
+        {
+            return await ShowAsync(new ConsentView(
+                Text.Format("Consent_Ssms_Heading", service),
+                null,
+                Text.Get("Consent_Ssms_ListLabel"),
+                lines,
+                Text.Get("Consent_Ssms_Note"),
+                AllowSession: false) { CanReportIncident = false }, new(null, null), null, UserSecretsService.ConsentTimeout, ct) != ConsentAnswer.Deny;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The session locked: deny what is open and what waits.</summary>
     public void DenyAll()
     {

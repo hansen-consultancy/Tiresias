@@ -45,6 +45,19 @@ public partial class App : Application
 
     internal ConsentPresenter Consent => consent!;
 
+    CancellationTokenSource lifetime = new();
+
+    /// <summary>Cancelled when Tiresias or Windows locks, the PC sleeps, or the app quits: work tied to an unlocked user (an SSMS password on the clipboard) ends at once.</summary>
+    internal CancellationToken Lifetime => lifetime.Token;
+
+    void EndLifetime()
+    {
+        // Not disposed: a caller may be reading its token right now.
+        Interlocked.Exchange(ref lifetime, new CancellationTokenSource()).Cancel();
+        // Here and now, not on the hold's continuation: a suspend or quit may not wait for it.
+        Ssms.ClearClipboardNow();
+    }
+
     /// <summary>Velopack updates; <c>null</c> until startup creates them.</summary>
     internal AppUpdates? Updates => updates;
 
@@ -117,6 +130,7 @@ public partial class App : Application
         // Before the agent starts: its lease keeper hears a workstation lock from then on, and that lock signs out too.
         azureCli.Start();
         host.LockRequested += azureCli.OnLock;
+        host.LockRequested += _ => EndLifetime();
         // Before the broker starts: a trust chain it rejects at startup is audited, and so alerts, then.
         host.BrokerAudited += (record, at) =>
         {
@@ -382,6 +396,7 @@ public partial class App : Application
     internal async Task LockAsync()
     {
         consent?.DenyAll();
+        EndLifetime();
         await host!.LockAsync();
         Refresh();
     }
@@ -981,14 +996,23 @@ public partial class App : Application
         sessionLocked = AlertTriggers.SessionLocked(sessionLocked, e.Reason.ToString());
         // The agent locks its keys itself; open consent dialogs are answered Deny here so none waits behind the lock screen.
         if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or SessionSwitchReason.ConsoleDisconnect)
+        {
             consent?.DenyAll();
+            EndLifetime();
+        }
+        // A remote session that disconnects keeps its keys, but its clipboard may be redirected: clear it.
+        else if (e.Reason is SessionSwitchReason.RemoteDisconnect)
+            EndLifetime();
         Dispatcher.BeginInvoke(Refresh);
     }
 
     void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode == PowerModes.Suspend)
+        {
             consent?.DenyAll();
+            EndLifetime();
+        }
         Dispatcher.BeginInvoke(Refresh);
     }
 
@@ -1009,6 +1033,7 @@ public partial class App : Application
         azureCli.Dispose();
         FindingWatch.Stop();
         tray?.Dispose();
+        EndLifetime();
         await stop.CancelAsync();
         if (host is not null)
             await host.DisposeAsync();
