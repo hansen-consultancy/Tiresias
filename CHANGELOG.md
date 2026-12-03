@@ -10,6 +10,14 @@ its section below.
 
 ### Upgrade
 
+- **SQL Server: upgrade every broker first, then move each server to one broker database (schema
+  version 4).** A broker before this release can't use a broker database or a database adopted into
+  one: it answers `409` "set up again" and issues no logins. Once every broker is upgraded, run
+  **Set up a SQL Server** again from the vault that set the database up, as a sysadmin; it asks to
+  **adopt** each per-database install on the server. **Adopting ends that database's open leases**
+  (apps reconnect with a new login). By hand: `01-tiresias-broker.sql`, then `tir.AllowDatabase` and
+  `tir.AdoptDatabase` for each database, then `tir.DropLegacyMaster` and `02-tiresias-cleanup-job.sql`.
+  Until then per-database installs keep working. [Server mode](docs/databases.md#server-mode-one-broker-database)
 - **SQL Server: set each database up again (schema version 3)** to get the lease log, the
   configurable cleanup and the signature check. For a database the app set up, run **Set up a SQL
   Server** again for it, as a sysadmin, from the same vault; for one set up by hand, apply
@@ -19,6 +27,20 @@ its section below.
 
 ### Added
 
+- **SQL Server: one broker database per server.** The setup creates a `Tiresias` database that
+  leases logins into each database you allow and enrol; the application databases hold no Tiresias
+  procedures any more, and the lease log for all of them is in one place, out of their owners'
+  reach. A service's database is the one its upstream names (`mssql://host/AppDb`); a database that
+  isn't allowed or enrolled is refused, naming only that database. Signed procedures refuse calls
+  from triggers, the cleanup runs as its own login (never `sa`) and skips a database with DDL
+  triggers, and enrolling one with DDL triggers is left to you by `sqlcmd`.
+  [Server mode](docs/databases.md#server-mode-one-broker-database)
+- **Set up a SQL Server keeps the provisioner's password.** Setting up again from another PC no
+  longer gives `tiresias_provisioner` a new password, which stopped every other vault: the app reuses
+  a secret that signs in, or takes the password pasted, or gives it a new one only when asked.
+- **`tir doctor` checks each SQL database's enrolment**: not enrolled or broken fails, a target's
+  certificate user, a database the tidy job skips, and a service labelled with another database
+  than the one it reaches.
 - **`tir env get NAME` hands a running program a placeholder.** For a program `tir run` can't start,
   such as a desktop app's extension: it runs `tir env get NAME --json` once, keeps the placeholder
   and base URL, and asks again after a 401. You allow the program in the app, once or until

@@ -18,7 +18,7 @@ public class SqlServerSetupPlanTests
         Assert.That(service.Upstream, Is.EqualTo(new Uri("mssql://sql.example.com/AppDb")));
         Assert.That(service.Grants.Select(g => (g.Name, g.SecretSlug, g.IssuesLogins, g.RequiresElevation)),
             Is.EqualTo(new[] { ("read", "appdb-provisioner", true, false), ("write", "appdb-provisioner", true, false) }));
-        Assert.That((plan.ProvisionerSecret, plan.SigningSecret, plan.Replaces), Is.EqualTo(("appdb-provisioner", "appdb-signing", false)));
+        Assert.That((plan.ProvisionerSecret, plan.Replaces, plan.BrokerDatabase), Is.EqualTo(("appdb-provisioner", false, "Tiresias")));
     }
 
     [TestCase("sql.example.com,1433", "sql.example.com")]
@@ -43,6 +43,8 @@ public class SqlServerSetupPlanTests
     [TestCase("")]
     [TestCase("master")]
     [TestCase("msdb")]
+    [TestCase("TempDB")]
+    [TestCase("Model")]
     [TestCase("App]Db")]
     [TestCase("App'Db")]
     public void A_system_database_or_one_the_script_cant_quote_is_refused(string database) =>
@@ -87,12 +89,12 @@ public class SqlServerSetupPlanTests
             Throws.TypeOf<InvalidDataException>().With.Message.Contains(":r other.sql"));
     }
 
-    [TestCase("01-tiresias-setup.sql")]
+    [TestCase("01-tiresias-broker.sql")]
     [TestCase("02-tiresias-cleanup-job.sql")]
     public void The_shipped_scripts_split_with_the_variables_the_app_sets(string name)
     {
         var path = Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", name);
-        var batches = SqlServerSetupPlanner.Batches(File.ReadAllText(path), Plan().ScriptVariables("p", "s"));
+        var batches = SqlServerSetupPlanner.Batches(File.ReadAllText(path), Plan().ScriptVariables("p"));
         Assert.That(batches, Has.Count.GreaterThan(1));
         Assert.That(string.Concat(batches), Does.Not.Contain("$("));
     }
@@ -100,8 +102,8 @@ public class SqlServerSetupPlanTests
     [Test]
     public void Every_variable_in_the_shipped_scripts_is_one_the_app_sets()
     {
-        var variables = Plan().ScriptVariables("p", "s");
-        foreach (var name in new[] { "01-tiresias-setup.sql", "02-tiresias-cleanup-job.sql" })
+        var variables = Plan().ScriptVariables("p");
+        foreach (var name in new[] { "01-tiresias-broker.sql", "02-tiresias-cleanup-job.sql" })
         {
             var used = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", name)), @"\$\((\w+)\)")
                 .Select(m => m.Groups[1].Value).Distinct();
@@ -114,7 +116,7 @@ public class SqlServerSetupPlanTests
     {
         var plan = Plan();
         Assert.That((plan.LeaseRetentionDays, plan.CleanupMinutes), Is.EqualTo((90, 15)));
-        var variables = plan.ScriptVariables("p", "s");
+        var variables = plan.ScriptVariables("p");
         Assert.That((variables["RetainDays"], variables["CleanupMinutes"]), Is.EqualTo(("90", "15")));
 
         var documented = $"RetainDays={plan.LeaseRetentionDays} CleanupMinutes={plan.CleanupMinutes}";
@@ -127,7 +129,7 @@ public class SqlServerSetupPlanTests
     {
         var plan = Plan() with { LeaseRetentionDays = 0, CleanupMinutes = 5 };
         var script = string.Concat(SqlServerSetupPlanner.Batches(
-            File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "02-tiresias-cleanup-job.sql")), plan.ScriptVariables("p", "s")));
+            File.ReadAllText(Path.Combine(RepoRoot(), "src", "Tiresias.Broker", "sql", "02-tiresias-cleanup-job.sql")), plan.ScriptVariables("p")));
         Assert.That(script, Does.Contain("EXEC tir.DropExpired @RetainDays = 0;").And.Contain("@freq_subday_interval = 5,"));
     }
 

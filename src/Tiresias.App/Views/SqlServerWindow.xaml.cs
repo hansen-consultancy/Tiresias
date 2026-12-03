@@ -90,6 +90,17 @@ public sealed partial class SqlServerViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string AdminPassword { get; set; } = "";
 
+    /// <summary>tiresias_provisioner's password from whoever set the server up; tried, sealed, never kept here.</summary>
+    [ObservableProperty]
+    public partial string ProvisionerPassword { get; set; } = "";
+
+    /// <summary>Shown once the server was looked at and someone has to paste the provisioner's password (<see cref="SqlSetupForm.AsksForProvisioner"/>).</summary>
+    [ObservableProperty]
+    public partial bool AsksForProvisioner { get; set; }
+
+    [ObservableProperty]
+    public partial bool Rotate { get; set; }
+
     [ObservableProperty]
     public partial string ServerError { get; set; } = "";
 
@@ -149,7 +160,13 @@ public sealed partial class SqlServerViewModel : ObservableObject, IDisposable
         Revalidate();
     }
 
-    partial void OnServerChanged(string value) => Revalidate();
+    partial void OnServerChanged(string value)
+    {
+        // What the field was shown for is another server's.
+        AsksForProvisioner = false;
+        ProvisionerPassword = "";
+        Revalidate();
+    }
 
     partial void OnUserChanged(string value) => UserError = "";
 
@@ -202,40 +219,77 @@ public sealed partial class SqlServerViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (DemoMode.On)
+        {
+            Failure = Text.Get("Sql_Demo");
+            return;
+        }
+
         var admin = UseSqlLogin ? new SqlAdminSignIn(User.Trim(), AdminPassword) : new SqlAdminSignIn();
+        var pasted = ProvisionerPassword.AsMemory();
         running = new CancellationTokenSource();
         var ct = running.Token;
         Steps.Clear();
         Warnings.Clear();
         HasSteps = true;
         IsBusy = true;
+        SqlServerSetupResult? result = null;
         try
         {
             Steps.Add(Text.Format("Sql_StepConnecting", plan.Server));
-            var state = await Task.Run(() => SqlServerSetup.InspectAsync(plan, admin, TrustServerCertificate, ct), ct);
-            Steps.Add(Text.Format("Sql_StepConnected", state.Version));
+            var input = new SqlServerSetupInput(Slug, Server, Database, HasPastedProvisioner: pasted.Length > 0, Rotate: Rotate);
+            var vault = VaultEditor.Load();
+            var facts = await Task.Run(() => SqlServerSetup.ObserveAsync(input, vault, hello, admin, pasted, TrustServerCertificate, ct), ct);
+            Steps.Add(Text.Format("Sql_StepConnected", facts.ProductVersion));
+            AsksForProvisioner = SqlSetupForm.AsksForProvisioner(facts, plan.Server);
 
-            if (state.ProvisionerExists && !plan.Replaces
-                && !AskWindow.Confirm(Owner(), Text.Get("Sql_ProvisionerExistsTitle"), Text.Format("Sql_ProvisionerExistsBody", plan.Server), Text.Get("Sql_SetUp")))
+            // Each accepted adoption changes the plan: plan again until nothing new is asked.
+            var asked = new HashSet<SqlSetupConfirmation>();
+            while (true)
             {
-                Steps.Add(Text.Get("Sql_StepStopped"));
-                return;
+                plan = SqlServerSetupPlanner.Plan(input, vault, facts);
+                if (plan.Service is null)
+                {
+                    Failure = string.Join("\n", plan.Problems.Select(p => p.Message));
+                    return;
+                }
+                var next = plan.Confirmations.FirstOrDefault(c => !asked.Contains(c));
+                if (next is null)
+                    break;
+                asked.Add(next);
+                if (AskWindow.Confirm(Owner(), Text.Get("Sql_ConfirmTitle"), next.Text, Text.Get("Sql_ConfirmAction")))
+                {
+                    if (next.Kind == SqlSetupConfirmationKind.Adopt)
+                        input = input with { Adopt = new HashSet<string>(input.Adopt ?? new HashSet<string>(), StringComparer.OrdinalIgnoreCase) { next.Database! } };
+                }
+                else if (next.Required)
+                {
+                    Steps.Add(Text.Get("Sql_StepStopped"));
+                    return;
+                }
             }
 
+            Steps.Add(Text.Get("Sql_StepPlan"));
+            foreach (var step in plan.Actions)
+                Steps.Add("  " + step.Text);
             var progress = new Progress<string>(Steps.Add);
-            var result = await Task.Run(() => SqlServerSetup.RunAsync(plan, admin, TrustServerCertificate, hello, progress, ct), ct);
-            if (!await PolicyApproval.ApplyAsync(Owner(), [result.Service], []))
+            var run = plan;
+            result = await Task.Run(() => SqlServerSetup.RunAsync(run, admin, pasted, TrustServerCertificate, hello, progress, ct), ct);
+            SqlServerSetup.Seal(result, afterApproval: false, hello);
+            if (result.Services.Count > 0 && !await PolicyApproval.ApplyAsync(Owner(), result.Services, []))
             {
                 Failure = Text.Get("Policy_Declined");
                 return;
             }
-            AppLog.Info($"sql setup: service {result.Service.Slug} saved for {result.Service.Upstream}");
+            SqlServerSetup.Seal(result, afterApproval: true, hello);
+            var service = plan.Service;
+            AppLog.Info($"sql setup: service {service.Slug} set up for {service.Upstream}");
             foreach (var warning in result.Warnings)
                 Warnings.Add(warning);
-            DoneHeading = Text.Format(plan.Replaces ? "Sql_DoneAgainHeading" : "Sql_DoneHeading", result.Service.Slug);
-            Snippet = ServiceUsages.For(result.Service).Snippet;
+            DoneHeading = Text.Format(plan.Replaces ? "Sql_DoneAgainHeading" : "Sql_DoneHeading", service.Slug);
+            Snippet = ServiceUsages.For(service).Snippet;
             IsDone = true;
-            Saved?.Invoke(result.Service.Slug);
+            Saved?.Invoke(service.Slug);
         }
         catch (OperationCanceledException)
         {
@@ -253,6 +307,8 @@ public sealed partial class SqlServerViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            if (result is not null)
+                SqlServerSetup.Discard(result);
             IsBusy = false;
             running.Dispose();
             running = null;
@@ -276,5 +332,6 @@ public sealed partial class SqlServerViewModel : ObservableObject, IDisposable
     {
         running?.Cancel();
         AdminPassword = "";
+        ProvisionerPassword = "";
     }
 }

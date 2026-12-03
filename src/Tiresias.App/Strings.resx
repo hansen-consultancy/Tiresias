@@ -1824,7 +1824,7 @@ Close them, then choose the update in the tray menu again.</value>
     <value>Database</value>
   </data>
   <data name="Sql_DatabaseHint" xml:space="preserve">
-    <value>It must exist already. One database per server can be set up.</value>
+    <value>It must exist already. The server gets one Tiresias broker database, which leases logins into each database set up this way.</value>
   </data>
   <data name="Sql_Slug" xml:space="preserve">
     <value>Service name</value>
@@ -1880,11 +1880,29 @@ Close them, then choose the update in the tray menu again.</value>
   <data name="Sql_StepStopped" xml:space="preserve">
     <value>Stopped. Nothing was saved to the vault; running the setup again is safe.</value>
   </data>
-  <data name="Sql_ProvisionerExistsTitle" xml:space="preserve">
-    <value>Give the provisioner a new password?</value>
+  <data name="Sql_Provisioner" xml:space="preserve">
+    <value>tiresias_provisioner's password</value>
   </data>
-  <data name="Sql_ProvisionerExistsBody" xml:space="preserve">
-    <value>{0} already has a tiresias_provisioner login, perhaps set up from another PC. Setting up gives it a new password, and any other Tiresias vault that uses it stops getting logins until it is set up again from there.</value>
+  <data name="Sql_ProvisionerHint" xml:space="preserve">
+    <value>Another PC set this server up, and nothing in this vault signs in as tiresias_provisioner: paste its password (ask whoever set it up), or give it a new one below. It is tried once and sealed in the vault; it never leaves this PC.</value>
+  </data>
+  <data name="Sql_Rotate" xml:space="preserve">
+    <value>Give tiresias_provisioner a new password</value>
+  </data>
+  <data name="Sql_RotateHint" xml:space="preserve">
+    <value>Every other vault or script that uses it stops getting logins until it has the new one.</value>
+  </data>
+  <data name="Sql_StepPlan" xml:space="preserve">
+    <value>Planned:</value>
+  </data>
+  <data name="Sql_ConfirmTitle" xml:space="preserve">
+    <value>Before setting up</value>
+  </data>
+  <data name="Sql_ConfirmAction" xml:space="preserve">
+    <value>Go ahead</value>
+  </data>
+  <data name="Sql_Demo" xml:space="preserve">
+    <value>The demo doesn't connect to SQL Servers.</value>
   </data>
   <data name="Sql_DoneHeading" xml:space="preserve">
     <value>{0} is ready</value>

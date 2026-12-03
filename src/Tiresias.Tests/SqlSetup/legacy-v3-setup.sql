@@ -1,3 +1,5 @@
+-- The per-database setup at schema version 3, as main had it before #197 retired it (git show bdf1bd5:src/Tiresias.Broker/sql/01-tiresias-setup.sql).
+-- No release shipped it, so upgrade.sql adopts this copy; versions 1 and 2 come from their release tags.
 /*
     Tiresias per-lease SQL logins: schema, roles, signed procedures, provisioner (PRD 999, phase 2).
 

@@ -109,7 +109,7 @@ public static class FindingView
         ReviewUserSecrets => (FixAction.OpenSecrets, "Finding_FixSecrets"),
         ProtectVariables => (FixAction.OpenEnvironment, "Finding_FixVariables"),
         SetUpSqlServer => (FixAction.SetUpSqlServer, "Finding_FixSql"),
-        UpgradeSqlSetup => (FixAction.SetUpSqlServer, "Finding_FixSqlAgain"),
+        UpgradeSqlSetup or EnrollSqlDatabase => (FixAction.SetUpSqlServer, "Finding_FixSqlAgain"),
         SetUpRaven => (FixAction.SetUpRaven, "Finding_FixRaven"),
         ReferenceConfigurationPackage => (FixAction.CopyCommand, "Finding_FixCopy"),
         RemoveTokenFromRemote => (FixAction.CopyCommand, "Finding_FixCopy"),

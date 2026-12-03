@@ -12,7 +12,7 @@ Before phase 1, the broker spoke to both databases for agents and scripts only:
 - **SQL Server, statements over HTTP.** A vault service with upstream `mssql://host/database` and
   `read`/`write` grants. `POST /sql/{instance}/{grant}` runs one statement and returns rows as
   JSON. The broker connects as a **temporary login** `tir_<lease>_<grant>`, created on first use by
-  `tir.BeginLease` (signed procedures, `src/Tiresias.Broker/sql/01-tiresias-setup.sql`) and
+  `tir.BeginLease` (signed procedures, today `src/Tiresias.Broker/sql/01-tiresias-broker.sql`) and
   dropped at lease end. A `read` grant only runs what `SqlReadClassifier` proves is one SELECT.
   The provisioner connection string is the vault secret. `tir exec` hands out `{SLUG}_SQL_URL`.
 - **RavenDB, HTTP proxied.** `* /raven/{instance}/**`: the broker presents the instance's client
@@ -54,26 +54,81 @@ that contain user tables or views. The `tir` schema is reserved for the broker. 
 granted schema inherit those permissions. For a schema added later, grant the roles the appropriate
 schema permissions or run setup again after creating its first table or view.
 
-**Upgrading an existing SQL installation.** For a database the app set up, run **Set up a SQL
-Server** again for it from the same vault, as a sysadmin (the status page's **Set up again...**
-fills in the server, database and service): the vault holds the signing certificate's password,
-and the app applies the updated script, drops the logins it expired and recreates the cleanup job.
-For a database set up by hand, do it yourself: pause the scheduled cleanup job and broker access to
-the database, including lease-end calls. Apply the updated SQL setup to each target database.
-Because applications could previously write the lease register, setup removes the old role
-memberships, reconstructs the register from confirmed temporary SQL principals and marks those
-logins expired. Run `EXEC tir.DropExpired` in the updated database, then resume the broker and
-cleanup schedule and obtain fresh leases. New leases record the SQL login SID at issuance and
-use that identity during cleanup.
+### Server mode: one broker database
+
+From schema version 4 an instance has **one broker database** (default `[Tiresias]`,
+`src/Tiresias.Broker/sql/01-tiresias-broker.sql`), and every provisioner connection string points at
+it. It holds the signed procedures, the lease log for every database, and the allowlist; the
+application databases hold only what a lease needs. A service's upstream path names its database
+(`mssql://sql.example.com/AppDb`); the broker passes it as `@Database` to `tir.BeginLease`, which
+creates the login `tir_<lease>_<DatabaseKey>_<grant>` with `AppDb` as its default database and the
+user in `AppDb` only. The connection string the app gets names `AppDb`.
+
+- **The allowlist.** A database is leased into only when `tir.Allowed` admits it (`exact`, or a
+  case-sensitive `like` pattern that may not start with `%`, `_` or `[`) and it is **enrolled**.
+  `master`, `tempdb`, `model`, `msdb` and the broker database never are. Sysadmin only:
+  `EXEC [Tiresias].tir.AllowDatabase @Kind = 'exact', @Name = N'AppDb'` (`tir.DisallowDatabase`
+  undoes it).
+- **Enrolment.** `EXEC [Tiresias].tir.EnrollDatabase @Database = N'AppDb'` creates the roles
+  `tir_read`/`tir_write`, their grants, the certificate's public key and its user
+  `tiresias_broker_signer` in the target, and records the database by `database_id` and
+  `create_date`: a database renamed, restored over or dropped and recreated is **broken** until
+  enrolled again. `tir.EnrollAllowed` enrols every allowed database; `tir.UnenrollDatabase` removes it.
+  A database with enabled DDL triggers is refused (50016), because they would run as you: review
+  them, then pass `@TrustTriggers = 1`. The app never offers that click; it shows the command
+  (a sqlcmd line, or the bare T-SQL statement to paste into SSMS when a database or broker name
+  holds `"`, `%`, `$`, a backtick or a control character, which a command line would mangle).
+- **Refusals name only the requested database.** A target that is not allowed, not enrolled or
+  broken gets `403` `{ reason: "sql-database-refused", database, state }` from the broker, and
+  `tir doctor` fails **SQL setup for {service}** with **Set up again...**. A service with no
+  database in its path is refused; the broker never falls back to the connection's own database.
+- **Nested calls are refused.** Every signed procedure starts with `IF @@NESTLEVEL <> 1 THROW 50013`:
+  the broker and the cleanup jobs call them directly, while a trigger in a target that borrows the
+  provisioner's token (CREATE USER fires DDL triggers) runs deeper.
+  A side effect: with `guest` off, a target whose `CREATE_USER` trigger writes somewhere fails the
+  lease with 916 (the trigger can't run as the provisioner), or 229 when it lacks a right there.
+  The fix, the target admin's call, is `CREATE USER tiresias_provisioner` in that database plus
+  grants to `tiresias_provisioner` for whatever the trigger does (not to `tiresias_broker_signer`).
+- **The cleanup.** `02-tiresias-cleanup-job.sql` schedules two SQL Server Agent jobs, owned by and
+  run as the login `tiresias_cleanup` (never `sa`), which may run only those two procedures, in the broker database:
+  *Tiresias cleanup* runs `tir.DropExpired` every `CleanupMinutes`, *Tiresias tidy* runs
+  `tir.TidyUsers` hourly, which drops the users of ended leases from each target (skipping one with
+  an enabled DDL trigger, which `tir doctor` reports as **SQL tidy for {service}**).
+
+**Setting up.** In the app, **Add...**, **Set up a SQL Server**, as a sysadmin. It reads the instance
+first (changing nothing), shows what it will do, asks before anything that affects other vaults,
+then runs it: the broker database (every run, so its procedures are signed again), the allowlist
+entry, the enrolment, the cleanup jobs, and a trial lease into the database. `tiresias_provisioner`
+keeps its password: the app reuses a vault secret that signs in, or asks for the password whoever
+set the server up has (pasted, tried once, sealed), or, on request, gives it a new one, which stops
+every other holder. By hand: `sqlcmd -S sql.example.com -E -i 01-tiresias-broker.sql -v
+BrokerDatabase="Tiresias" ProvisionerPassword="..."`, then `tir.AllowDatabase` and
+`tir.EnrollDatabase` per database, then `02-tiresias-cleanup-job.sql`.
+
+**Upgrading a per-database install (versions 1 to 3).** Upgrade every broker first: an older broker
+can't call the broker database, and refuses an adopted database. Then run **Set up a SQL Server**
+again for it from the vault that set it up (the status page's **Set up again...** fills it in). The
+app asks to **adopt** each per-database install it finds: adoption ends that database's open leases
+(they show as `killed` in its old lease log, which stays as an archive), removes its procedures,
+cleanup job and certificate, and enrols it. Once no database holds a per-database install,
+`tir.DropLegacyMaster` drops `master`'s old `tiresias_signer` login and `tiresias_signing`
+certificate. Vault secrets that pointed at the database are pointed at the broker database after
+you approve the vault change, and a service labelled with another database than its secret reached
+is relabelled. By hand: `01-tiresias-broker.sql`, then `EXEC tir.AllowDatabase` and
+`EXEC tir.AdoptDatabase @Database = N'AppDb'`, then `EXEC tir.DropLegacyMaster`.
+
+A per-database install still works with a new broker as before (*legacy*), whatever its service's
+path says; `tir doctor` warns when that path names another database than the one reached.
 
 ### Setup version
 
-The setup script stamps its version last, as the procedure `tir.SchemaVersion` (the provisioner
-may run it; `EXEC tir.SchemaVersion @v OUTPUT` shows it). A database set up by 0.6.0 or earlier,
-which has no such procedure, counts as version 1. The broker reads the version before each new
-temporary login, and for `tir doctor` (`GET /sql-schema/{service}`, device-signed), as the
-provisioner, and changes nothing: the broker never gets DDL rights, and the scripts stay
-provisioning an administrator applies by hand.
+`tir.SchemaVersion` in the broker database reports the broker's version (`@BrokerVersion`) and,
+given `@Database`, the target's state (`@Target`: `enrolled`, `not-enrolled`, `not-allowed`,
+`broken`), its enrolment version, its certificate user (`@TargetSignature`) and whether the tidy
+skips it. The provisioner may run it. The broker reads it before each new temporary login, and for
+`tir doctor` (`GET /sql-schema/{service}`, device-signed), and changes nothing: the broker never gets
+DDL rights. Against a per-database install the call falls back to the older shapes (errors 8144,
+8145 and 2812 tell it which), and a database set up by 0.6.0 or earlier counts as version 1.
 
 | Version | Broker | `tir doctor` |
 |---|---|---|
@@ -81,21 +136,16 @@ provisioning an administrator applies by hand.
 | Below *recommended* | issues the login and logs a warning | warns, with **Set up again...** |
 | Recommended or newer | issues the login | ok, with the version |
 
-Today the current and recommended version is 3 and the required one is 1, so a database set up by
-0.6.0 keeps working. To upgrade, follow the steps above: the app's setup again, or for a database
-set up by hand the header of `01-tiresias-setup.sql`. A release that raises the version says so under *Upgrade* in
-`CHANGELOG.md`. CI applies the newest released script and then the current one, and checks that
-leases still work. Version 3 keeps live leases across the upgrade; only the first upgrade from
-version 1 expires them.
-
-Version 3 adds the lease log, a configurable cleanup and the signature check below. A broker and a
-database on different versions still work together: a newer broker passes a lease-end reason only
-to a database that takes one, and an older broker's lease ends are logged as `ended`.
+Server mode requires and recommends version 4. Per database the required version is 1 and the
+recommended one 3, so a database set up by 0.6.0 keeps working until adopted. A release that raises
+a version says so under *Upgrade* in `CHANGELOG.md`. CI sets up a broker database from scratch, then
+applies the newest released per-database script, adopts it, and checks that leases still work.
 
 ### The lease log
 
-`tir.Lease` keeps a row for every temporary login after it is dropped: `LeaseId`, `GrantName`,
-`LoginName` and `LoginSid`, `CreatedAt` and `ExpiresAt`, and
+`tir.Lease` in the broker database keeps a row for every temporary login: `LeaseId`, `GrantName`,
+the database (`DatabaseKey`, joined to `tir.[Database]`), `LoginName` and `LoginSid`, `CreatedAt`
+and `ExpiresAt`, `UserDroppedAt`, and
 
 | Column | Meaning |
 |---|---|
@@ -103,44 +153,48 @@ to a database that takes one, and an older broker's lease ends are logged as `en
 | `EndReason` | `ended` (the lease ran its course, hit the workday cap, lost its heartbeat, or the broker stopped), `killed` (revoked, or superseded by another device), `expired` (the cleanup job dropped it after its expiry), `missing` (the login was dropped by hand; the cleanup job closes its row) |
 | `SessionsKilled` | how many open sessions were killed at the end |
 
-A lease the broker ends while the cleanup job runs can be logged `missing` instead of `ended` or
-`killed`: the job saw the login already gone before the broker closed its row. The login is dropped
-either way; only the reason is less precise.
-
-Only `sysadmin` and `db_owner` read it; `tir_read` and `tir_write` cannot. For example:
+Only `sysadmin` and the broker database's `db_owner` read it; lease logins have no access to the
+broker database at all. For example:
 `SELECT LeaseId, GrantName, CreatedAt, EndedAt, EndReason, SessionsKilled FROM tir.Lease ORDER BY CreatedAt DESC;`
 
-The cleanup job (`02-tiresias-cleanup-job.sql`, which the app's setup schedules where SQL Server
-Agent runs) calls `tir.DropExpired` every `CleanupMinutes` minutes (15 by default) and purges rows
-that ended more than `RetainDays` days ago (90 by default; `0` keeps them forever). By hand, pass
-both: `sqlcmd ... -i 02-tiresias-cleanup-job.sql -v Database="AppDb" RetainDays=90 CleanupMinutes=15`;
-on Express, with no Agent, schedule `EXEC tir.DropExpired @RetainDays = 90` from Task Scheduler
-instead, as the script's header shows.
+The cleanup job calls `tir.DropExpired` every `CleanupMinutes` minutes (15 by default) and purges
+rows that ended more than `RetainDays` days ago (90 by default; `0` keeps them forever) once the
+tidy has dropped their user. By hand, pass both:
+`sqlcmd ... -i 02-tiresias-cleanup-job.sql -v BrokerDatabase="Tiresias" RetainDays=90 CleanupMinutes=15`;
+on Express, with no Agent, schedule both from Task Scheduler instead, each switching to
+`tiresias_cleanup` first (a bare `EXEC` would run as the task's own sysadmin account, and with it any
+DDL trigger a tenant planted), as the script's header shows:
+`sqlcmd -S <host> -E -d Tiresias -Q "EXECUTE AS LOGIN = N'tiresias_cleanup' WITH NO REVERT; EXEC tir.DropExpired @RetainDays = 90;"`
+every `CleanupMinutes`, and the same with `EXEC tir.TidyUsers;` hourly. Never disable
+`tiresias_cleanup`: SQL Agent fails the steps of a disabled owner, and the cleanup stops.
+`01-tiresias-broker.sql` (so every **Set up again...**) enables it again.
 
 ### Signature check
 
-`tir.BeginLease`, `tir.EndLease`, `tir.DropLogins` and `tir.SchemaVersion` are signed with the
-database's `tiresias_signing` certificate, whose copy in `master` backs the login
-`tiresias_signer` and its server rights. Any `CREATE OR ALTER` drops a procedure's signature, and
-with it those rights. `tir.SchemaVersion` reports whether every signature is still there
-(`@Signatures OUTPUT`): `intact`; `missing` (a procedure was changed since setup); or `mismatch`
-(`master`'s `tiresias_signer` is not made from this database's certificate). It runs under its own
-signature, which lets it see the others; once its own is gone it sees none and says `missing`,
-never `intact`. The provisioner's rights do not change.
+`tir.BeginLease`, `tir.EndLease`, `tir.DropExpired`, `tir.DropLogins`, `tir.TidyUsers` and
+`tir.SchemaVersion` are signed with the broker database's `tiresias_broker_signing` certificate,
+whose copy in `master` backs the login `tiresias_broker_signer` (`ALTER ANY LOGIN`, `ALTER ANY
+CONNECTION`, `VIEW SERVER STATE`, `VIEW ANY DATABASE`) and whose copy in each enrolled database backs
+the user `tiresias_broker_signer` (`ALTER ANY USER`, `ALTER` on the two roles). Nothing is granted
+`CONTROL SERVER`, `AUTHENTICATE`, `TRUSTWORTHY` or `EXECUTE AS`. Any `CREATE OR ALTER` drops a
+procedure's signature, and with it those rights. `tir.SchemaVersion` reports `@Signatures`: `intact`,
+`missing` (a procedure was changed since setup) or `mismatch` (`master`'s login is not made from the
+broker's certificate); `@TargetSignature` does the same for the target's user: `missing` when the certificate's user is gone (the
+broker can't then enter the target, so a user put in its place by hand reads `missing` too), `mismatch`
+when the user named `tiresias_broker_signer` has another SID while the certificate's user remains under
+another name. Enrolling again converges both: it drops the impostor and restores the name.
 
-`tir doctor` shows it as **SQL signatures for {service}**: `missing` or `mismatch` fails, with
-**Set up again...**, which signs every procedure anew. A broker or database older than version 3
-sends nothing, and doctor shows no line.
+`tir doctor` shows them as **SQL signatures for {service}** and **SQL target signature for
+{service}**: `missing` or `mismatch` fails, with **Set up again...**, which signs every procedure
+anew and converges each target's copy. The check detects tampering, it does not prevent it: whoever
+can alter the procedures can also rewrite `tir.SchemaVersion`. For a record of who changed what, use
+SQL Server Audit.
 
-The check detects tampering, it does not prevent it: whoever can alter the procedures can also
-rewrite `tir.SchemaVersion`. For a record of who changed what, use SQL Server Audit.
-
-**The private key.** The certificate keeps its password-protected private key so that setting the
-database up again can sign the procedures again, with the password the app keeps in the vault
-(`{service}-signing`). `ALTER CERTIFICATE tiresias_signing REMOVE PRIVATE KEY` stops anyone from
-signing another procedure with it, but then a re-run needs a fresh certificate (see the script's
-header). It stays opt-in.
-
+**The private key** is protected by the broker database's master key, under the service master key:
+no password lives in the vault. Before it changes anything, `01-tiresias-broker.sql` checks that the
+broker database is owned by a sysadmin, is not `TRUSTWORTHY`, has no DDL triggers, and that no one
+but its owner can change it; it refuses (50015) otherwise. If the key no longer signs (a restore to
+another instance), the app offers to replace it and enrols every database again.
 ### Auditing with SQL Server Audit
 
 The lease log lives in the database it describes; for a record that survives a sysadmin, use SQL
