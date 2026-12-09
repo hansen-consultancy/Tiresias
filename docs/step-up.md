@@ -37,7 +37,10 @@ token route also hands the caller a usable credential, not a placeholder.
   can't open the vault, can't register a key of its own.
 - **An approval is the request.** The broker takes service, grant or ceiling, duration, consumer
   and purpose from the signed approval, never from fields beside it. Nothing approved can be
-  widened in transit.
+  widened in transit. A token approval may also carry the repositories and permissions the
+  installation token is narrowed to (`tir exec --repo/--permission`); one that does is written as
+  `tiresias/v2/approval`, and the broker refuses a token GitHub returns wider than that
+  ([AI agents](ai-agents.md#github-ask-for-the-repository-and-permissions-the-task-needs)).
 - **Every prompt stays where it is.** `tir grant`, `elevate` and `exec` keep their one Hello prompt,
   which now derives the key. The app's consent dialogs (terminal environment, `tir run`, user-secrets
   references) sign with the wrap key it already holds while unlocked. No new prompt anywhere.

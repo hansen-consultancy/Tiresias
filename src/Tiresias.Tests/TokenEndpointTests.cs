@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Tiresias.Broker;
+using Tiresias.GitHub;
 using Tiresias.Policy;
 using Tiresias.Transport;
 using Tiresias.Vault;
@@ -96,7 +97,8 @@ public class TokenEndpointTests
         Assert.That(JsonDocument.Parse(body).RootElement.GetProperty("token").GetString(), Is.EqualTo("ghs_fake"));
         Assert.That(body, Does.Not.Contain("PRIVATE KEY"));
 
-        var (api, installation, jwt) = github.Calls.Single();
+        var (api, installation, jwt, scope) = github.Calls.Single();
+        Assert.That(scope, Is.Null);
         Assert.That(api, Is.EqualTo(new Uri("https://api.github.com/")));
         Assert.That(installation, Is.EqualTo(77));
         var parts = jwt.Split('.');
@@ -104,6 +106,48 @@ public class TokenEndpointTests
             Convert.FromBase64String(parts[2].Replace('-', '+').Replace('_', '/').PadRight(parts[2].Length + (4 - parts[2].Length % 4) % 4, '=')),
             HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), Is.True);
         Assert.That(Audit(), Does.Contain("\"kind\":\"Token\"").And.Not.Contain("ghs_fake"));
+    }
+
+    [Test]
+    public async Task An_approved_scope_is_what_github_is_asked_for_and_the_audit_names_it()
+    {
+        await OpenLease();
+        var (scope, _) = GitHubTokenScope.Create(["example/api"], ["contents=read", "pull_requests=write"]);
+        github.Issued = (["example/api"], new() { ["contents"] = "read", ["pull_requests"] = "write", ["metadata"] = "read" });
+
+        var response = await client.SendAsync(Signed("/token/gh", vault.TokenApproval("gh", scope: scope)));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        Assert.That(github.Calls.Single().Scope?.Canonical(), Is.EqualTo("repos=example/api;permissions=contents:read,pull_requests:write"));
+        Assert.That(github.Revoked, Is.Empty);
+        Assert.That(Audit(), Does.Contain("for repos=example/api;permissions=contents:read,pull_requests:write").And.Not.Contain("ghs_fake"));
+    }
+
+    [Test]
+    public async Task A_token_wider_than_approved_is_revoked_not_handed_out()
+    {
+        await OpenLease();
+        var (scope, _) = GitHubTokenScope.Create(["example/api"], ["contents=read"]);
+        github.Issued = (["other/api"], new() { ["contents"] = "read" });
+
+        var response = await client.SendAsync(Signed("/token/gh", vault.TokenApproval("gh", scope: scope)));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadGateway));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.That(body, Does.Contain("github-scope-wider").And.Not.Contain("ghs_fake"));
+        Assert.That(github.Revoked, Is.EqualTo(new[] { "ghs_fake" }));
+        Assert.That(Audit(), Does.Contain("github-scope-wider").And.Contain("revoked").And.Not.Contain("ghs_fake"));
+    }
+
+    [Test]
+    public void The_token_request_body_names_repositories_without_their_owner()
+    {
+        var (both, _) = GitHubTokenScope.Create(["example/api", "example/web"], ["issues=write"]);
+        var (reposOnly, _) = GitHubTokenScope.Create(["example/api"], []);
+
+        Assert.That(JsonSerializer.Serialize(GitHubInstallationTokens.Body(both!)),
+            Is.EqualTo("""{"repositories":["api","web"],"permissions":{"issues":"write"}}"""));
+        Assert.That(JsonSerializer.Serialize(GitHubInstallationTokens.Body(reposOnly!)), Is.EqualTo("""{"repositories":["api"]}"""));
     }
 
     [Test]
@@ -149,13 +193,24 @@ public class TokenEndpointTests
 
     sealed class FakeGitHub : IGitHubInstallationTokens
     {
-        public List<(Uri Api, long InstallationId, string Jwt)> Calls { get; } = [];
+        public List<(Uri Api, long InstallationId, string Jwt, GitHubTokenScope? Scope)> Calls { get; } = [];
+        public List<string> Revoked { get; } = [];
         public bool Refuse { get; set; }
 
-        public Task<InstallationToken?> CreateAsync(Uri api, long installationId, string appJwt, CancellationToken ct)
+        /// <summary>What the token GitHub "issues" reaches; the whole installation by default.</summary>
+        public (string[]? Repositories, Dictionary<string, string> Permissions) Issued { get; set; } =
+            (null, new() { ["contents"] = "write", ["metadata"] = "read" });
+
+        public Task<InstallationToken?> CreateAsync(Uri api, long installationId, string appJwt, GitHubTokenScope? scope, CancellationToken ct)
         {
-            Calls.Add((api, installationId, appJwt));
-            return Task.FromResult(Refuse ? null : new InstallationToken("ghs_fake", DateTimeOffset.UtcNow.AddHours(1)));
+            Calls.Add((api, installationId, appJwt, scope));
+            return Task.FromResult(Refuse ? null : new InstallationToken("ghs_fake", DateTimeOffset.UtcNow.AddHours(1), Issued.Repositories, Issued.Permissions));
+        }
+
+        public Task<bool> RevokeAsync(Uri api, string token, CancellationToken ct)
+        {
+            Revoked.Add(token);
+            return Task.FromResult(true);
         }
     }
 }

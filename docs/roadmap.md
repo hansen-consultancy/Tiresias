@@ -44,6 +44,11 @@ design and issue. A PR that finishes, starts or adds an item edits this page in 
       forwarding, Docker engine, WSL and Hyper-V contents, and [devcontainers that ask](devcontainers.md)
       with git credentials and a published feature
 - [x] `tir ai`: instructions for AI coding agents ([guide](ai-agents.md))
+- [ ] GitHub without handing `gh` a token ([threat](threats/E-github-token-reach.md)): installation
+      tokens narrowed per run to repositories and permissions, checked by the broker and revoked on
+      exit, built, in review ([guide](ai-agents.md#github-ask-for-the-repository-and-permissions-the-task-needs)).
+      Next: `gh` through the forwarder with a placeholder (`GH_HOST`), then a GraphQL-aware rule per
+      grant, with elevation for mutations such as a merge
 - [x] Package managers' supply-chain safeguards: install scripts, minimum release age, signatures
       and checksums, judged per version ([design](supply-chain.md))
 - [x] Developer tools appear only on a developer's PC: detected signals and one override, no mode
