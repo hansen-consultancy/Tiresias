@@ -8,6 +8,21 @@ its section below.
 
 ## [Unreleased]
 
+### Upgrade
+
+- **Upgrade the broker before `tir` if you narrow GitHub tokens.** A broker before this release
+  refuses an approval that carries a GitHub token scope (`tir exec --repo` or `--permission`).
+  Without those flags, an older broker works as before.
+
+### Added
+
+- **`tir exec` can narrow a GitHub App token to what the task needs.** Add `--repo owner/name` and
+  `--permission contents=read` (repeat either) and the token reaches only those repositories and
+  permissions. The approval prompt shows the scope, or says the token reaches everything the app
+  can. If GitHub ever returns a wider token, the broker revokes it instead of handing it out. The
+  token is now also revoked when the command exits, rather than left to expire within the hour.
+  `tir ai` tells agents to ask for no more than they need.
+
 ### Fixed
 
 - **Checking for updates no longer fails with "GitHub didn't answer"** when GitHub's API rate limit

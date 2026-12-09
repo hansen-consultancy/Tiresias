@@ -31,6 +31,44 @@ public class ApprovalTests
         Assert.That(Approval.Parse("not json"u8.ToArray()), Is.Null);
     }
 
+    static Approval ScopedToken() =>
+        new(Approval.TokenOp, "L1", "gh", null, 0, "exec:gh", "testing", null, T0.ToUnixTimeSeconds(), "n1", "repos=example/api;permissions=contents:read");
+
+    [Test]
+    public void A_token_scope_is_written_as_v2_and_read_back()
+    {
+        Assert.That(Encoding.UTF8.GetString(ScopedToken().Canonical()),
+            Is.EqualTo("""["tiresias/v2/approval","token","L1","gh",null,0,"exec:gh","testing",null,1794902400,"n1","repos=example/api;permissions=contents:read"]"""));
+        Assert.That(Approval.Parse(ScopedToken().Canonical()), Is.EqualTo(ScopedToken()));
+        Assert.That(Approval.Parse(ScopedToken().Canonical())!.TokenScope!.RepositoryNames, Is.EqualTo(new[] { "api" }));
+    }
+
+    [Test]
+    public void A_token_without_a_scope_stays_v1_for_older_brokers() =>
+        Assert.That(Encoding.UTF8.GetString((ScopedToken() with { Scope = null }).Canonical()), Does.StartWith("""["tiresias/v1/approval","token","""));
+
+    [Test]
+    public void A_scope_on_anything_but_a_token_or_one_that_doesnt_parse_is_refused()
+    {
+        Assert.That(Approval.Parse((ScopedToken() with { Op = Approval.MintOp }).Canonical()), Is.Null);
+        Assert.That(Approval.Parse((ScopedToken() with { Scope = "repos=example/web,example/api;permissions=" }).Canonical()), Is.Null, "not canonical");
+        Assert.That(Approval.Parse((ScopedToken() with { Scope = "everything" }).Canonical()), Is.Null);
+        Assert.That(Approval.Parse(Encoding.UTF8.GetBytes("""["tiresias/v1/approval","token","L1","gh",null,0,"exec:gh","testing",null,1794902400,"n1","repos=example/api;permissions="]""")), Is.Null,
+            "a v1 approval has no scope");
+        Assert.That(Approval.Parse(Encoding.UTF8.GetBytes("""["tiresias/v2/approval","token","L1","gh",null,0,"exec:gh","testing",null,1794902400,"n1"]""")), Is.Null,
+            "a v2 approval has one");
+    }
+
+    [Test]
+    public void Changing_the_scope_breaks_the_signature()
+    {
+        using var key = ApprovalKey.Derive(new byte[32], "L1");
+        var signed = ScopedToken().Sign(key);
+        Assert.That(signed.Verify(key.PublicKey), Is.EqualTo(ScopedToken()));
+        foreach (var other in new[] { ScopedToken() with { Scope = null }, ScopedToken() with { Scope = "repos=example/api;permissions=contents:write" } })
+            Assert.That(new SignedApproval(other.Canonical(), signed.Signature).Verify(key.PublicKey), Is.Null, other.ToString());
+    }
+
     [Test]
     public void Changing_any_field_breaks_the_signature()
     {

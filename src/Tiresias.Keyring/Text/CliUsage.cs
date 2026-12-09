@@ -45,7 +45,10 @@ static class CliUsage
             exec ask for approval in its dialog. tir agent is for when the app isn't running.
         tir grant <service> --consumer <name> --purpose <text> --for <duration> [--ceiling <grant>]
         tir elevate <service> <grant> [--for 15m]
-        tir exec <service>[,<service>...] --purpose <text> [--for 1h] [--ceiling <grant>] -- <command> [args...]
+        tir exec <service>[,<service>...] --purpose <text> [--for 1h] [--ceiling <grant>]
+                 [--repo <owner/name>]... [--permission <name>=<read|write|admin>]... -- <command> [args...]
+            A GitHub App service's token is narrowed by --repo and --permission (GitHub's permission
+            names: contents, issues, pull_requests...) and revoked when the command exits.
         tir doctor [--projects <dir>] [--surface [--refresh]] [--reach]
             Checks this device and how its credentials are delivered. --projects also looks under <dir>
             for projects without the protected provider, passwords in appsettings*.json connection

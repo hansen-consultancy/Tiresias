@@ -433,6 +433,7 @@ public sealed class BrokerState : IDisposable
         bool needsApproval = false, SignedApproval? signed = null)
     {
         var record = new AuditRecord(AuditKind.Deny, Consumer: device, Service: serviceSlug, Method: method);
+        string? scope = null;
         lock (gate)
         {
             var now = time.GetUtcNow();
@@ -447,6 +448,7 @@ public sealed class BrokerState : IDisposable
                 if (approval.Service != serviceSlug)
                     return (null, Refuse(record, 401, "approval-invalid"));
                 record = record with { Consumer = approval.Consumer, Reason = approval.Purpose };
+                scope = approval.Scope;
             }
             if (vault.FindService(serviceSlug) is not { } service)
                 return (null, Refuse(record, 404, "unknown-service"));
@@ -461,7 +463,7 @@ public sealed class BrokerState : IDisposable
                 return (null, Refuse(record, 503, "secret-not-leased"));
             if (Open(secret, key.Dek, vault) is not { } value)
                 return (null, !PolicyBinding.Allows(vault, secret) ? Refuse(record, 403, "policy-not-approved") : Refuse(record, 500, "secret-unreadable"));
-            return (new AllowedRequest(audit, record with { Kind = kind }, service, grant, value, current.HardCapAt), null);
+            return (new AllowedRequest(audit, record with { Kind = kind }, service, grant, value, current.HardCapAt) { Scope = scope }, null);
         }
     }
 
@@ -819,6 +821,9 @@ public sealed class AllowedRequest : IDisposable
     public string LeaseId => record.LeaseId!;
     public DateTimeOffset LeaseExpiresAt { get; }
     public CancellationToken LeaseEnding { get; }
+
+    /// <summary><c>/token</c> only: the approved scope, as <see cref="GitHub.GitHubTokenScope.Canonical"/>; <c>null</c> for the whole installation.</summary>
+    public string? Scope { get; init; }
 
     /// <summary>
     /// The secret as text (the full <c>Authorization</c> header value for <c>/svc</c>, the provisioner

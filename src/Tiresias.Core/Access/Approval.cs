@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using NSec.Cryptography;
+using Tiresias.GitHub;
 
 namespace Tiresias.Access;
 
@@ -16,6 +17,11 @@ namespace Tiresias.Access;
 /// <param name="Seconds">How long the placeholder or elevation lasts; 0 for a token, whose lifetime GitHub sets.</param>
 /// <param name="IssuedAt">Unix seconds; the broker accepts it within <see cref="Transport.RequestSignature"/>'s window.</param>
 /// <param name="Nonce">Random, so the broker can refuse a replay.</param>
+/// <param name="Scope">
+/// A token only: the repositories and permissions the token is narrowed to, as
+/// <see cref="GitHubTokenScope.Canonical"/>; <c>null</c> for the whole installation. An approval
+/// with a scope is written as <c>tiresias/v2/approval</c>, one without as v1, which older brokers read.
+/// </param>
 public sealed record Approval(
     string Op,
     string LeaseId,
@@ -26,13 +32,15 @@ public sealed record Approval(
     string Purpose,
     string? Observed,
     long IssuedAt,
-    string Nonce)
+    string Nonce,
+    string? Scope = null)
 {
     public const string MintOp = "mint";
     public const string ElevateOp = "elevate";
     public const string TokenOp = "token";
 
     const string Tag = "tiresias/v1/approval";
+    const string ScopedTag = "tiresias/v2/approval";
 
     public static Approval ForMint(string leaseId, AccessRequest request, DateTimeOffset now) =>
         new(MintOp, leaseId, request.ServiceSlug, request.Ceiling, (long)request.Duration.TotalSeconds,
@@ -41,8 +49,11 @@ public sealed record Approval(
     public static Approval ForElevate(string leaseId, string service, string grant, TimeSpan duration, string consumer, DateTimeOffset now) =>
         new(ElevateOp, leaseId, service, grant, (long)duration.TotalSeconds, consumer, $"elevate {service}/{grant}", null, now.ToUnixTimeSeconds(), NewNonce());
 
-    public static Approval ForToken(string leaseId, string service, string consumer, string purpose, DateTimeOffset now) =>
-        new(TokenOp, leaseId, service, null, 0, consumer, purpose, null, now.ToUnixTimeSeconds(), NewNonce());
+    public static Approval ForToken(string leaseId, string service, string consumer, string purpose, DateTimeOffset now, GitHubTokenScope? scope = null) =>
+        new(TokenOp, leaseId, service, null, 0, consumer, purpose, null, now.ToUnixTimeSeconds(), NewNonce(), scope?.Canonical());
+
+    /// <summary>The token scope this approval carries, or <c>null</c> for the whole installation.</summary>
+    public GitHubTokenScope? TokenScope => Scope is null ? null : GitHubTokenScope.Parse(Scope);
 
     /// <summary>The placeholder request a mint approval stands for.</summary>
     public AccessRequest ToAccessRequest() => new(Consumer, Observed, Service, Grant, Purpose, TimeSpan.FromSeconds(Seconds));
@@ -55,7 +66,8 @@ public sealed record Approval(
 
     /// <summary>
     /// Compact JSON array, so a purpose holding a newline or a quote can't be read two ways:
-    /// <c>["tiresias/v1/approval",op,leaseId,service,grant,seconds,consumer,purpose,observed,issuedAt,nonce]</c>.
+    /// <c>["tiresias/v1/approval",op,leaseId,service,grant,seconds,consumer,purpose,observed,issuedAt,nonce]</c>,
+    /// or with a <see cref="Scope"/> <c>["tiresias/v2/approval",...,nonce,scope]</c>.
     /// </summary>
     public byte[] Canonical()
     {
@@ -63,7 +75,7 @@ public sealed record Approval(
         using (var json = new Utf8JsonWriter(buffer))
         {
             json.WriteStartArray();
-            json.WriteStringValue(Tag);
+            json.WriteStringValue(Scope is null ? Tag : ScopedTag);
             json.WriteStringValue(Op);
             json.WriteStringValue(LeaseId);
             json.WriteStringValue(Service);
@@ -74,6 +86,8 @@ public sealed record Approval(
             Nullable(json, Observed);
             json.WriteNumberValue(IssuedAt);
             json.WriteStringValue(Nonce);
+            if (Scope is not null)
+                json.WriteStringValue(Scope);
             json.WriteEndArray();
         }
         return buffer.ToArray();
@@ -86,10 +100,17 @@ public sealed record Approval(
         {
             using var document = JsonDocument.Parse(canonical);
             var a = document.RootElement;
-            if (a.ValueKind != JsonValueKind.Array || a.GetArrayLength() != 11 || a[0].GetString() != Tag)
+            if (a.ValueKind != JsonValueKind.Array)
+                return null;
+            var scoped = a.GetArrayLength() == 12 && a[0].GetString() == ScopedTag;
+            if (!scoped && (a.GetArrayLength() != 11 || a[0].GetString() != Tag))
                 return null;
             var approval = new Approval(a[1].GetString()!, a[2].GetString()!, a[3].GetString()!, NullableString(a[4]), a[5].GetInt64(),
-                a[6].GetString()!, a[7].GetString()!, NullableString(a[8]), a[9].GetInt64(), a[10].GetString()!);
+                a[6].GetString()!, a[7].GetString()!, NullableString(a[8]), a[9].GetInt64(), a[10].GetString()!,
+                scoped ? a[11].GetString()! : null);
+            // A scope narrows a token and nothing else, and must be one the broker reads exactly as signed.
+            if (scoped && (approval.Op != TokenOp || approval.TokenScope is null))
+                return null;
             return approval.Canonical().AsSpan().SequenceEqual(canonical) ? approval : null;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or NullReferenceException)

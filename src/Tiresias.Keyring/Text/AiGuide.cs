@@ -91,8 +91,11 @@ static class AiGuide
           puts the real credential in on the way out, only for the methods and paths its grant allows.
         - SQL Server service: `<SLUG>_TOKEN` and `<SLUG>_SQL_URL`, plus `<SLUG>_CONNECTION_STRING`
           when the grant hands out a temporary login.
-        - GitHub App service: `GH_TOKEN` and `GITHUB_TOKEN`, an installation token valid up to an hour,
-          for `gh` and the GitHub API.
+        - GitHub App service: `GH_TOKEN` and `GITHUB_TOKEN`, an installation token for `gh`, `git` and
+          the GitHub API, revoked when the command exits. Ask for no more than the task needs:
+          `--repo <owner/name>` for each repository and `--permission <name>=<read|write>` for each
+          permission (`contents=read`, `pull_requests=write`, `issues=write`). Without them the token
+          reaches everything the app can, and the user sees that in the prompt.
 
         `<SLUG>` is the service name in upper case, other characters as `_` (`llm-prod`: `LLM_PROD`).
         Read-only grants are the default; a write may need the user to run `tir elevate`.

@@ -124,8 +124,8 @@ sealed class TestVault : IDisposable
     public Access.SignedApproval ElevateApproval(string service, string grant, TimeSpan duration, DateTimeOffset? now = null) =>
         Approve(Access.Approval.ForElevate(LeaseId!, service, grant, duration, "test", now ?? DateTimeOffset.UtcNow));
 
-    public Access.SignedApproval TokenApproval(string service, DateTimeOffset? now = null) =>
-        Approve(Access.Approval.ForToken(LeaseId!, service, "exec:test", "testing", now ?? DateTimeOffset.UtcNow));
+    public Access.SignedApproval TokenApproval(string service, DateTimeOffset? now = null, GitHub.GitHubTokenScope? scope = null) =>
+        Approve(Access.Approval.ForToken(LeaseId!, service, "exec:test", "testing", now ?? DateTimeOffset.UtcNow, scope));
 
     /// <summary>The <c>/lease/seal</c> body for <paramref name="offer"/>.</summary>
     public object SealBody(LeaseOffer offer, Key? enrolledSigner = null)
