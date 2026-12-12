@@ -289,6 +289,8 @@ public sealed class AgentHost : IAsyncDisposable
             return new(false, problem, [], [], []);
         var result = await LeaseControl.UnlockAsync(Keys.Hello!);
         Say(result.Message);
+        foreach (var note in result.Notes)
+            Say(note);
         StateChanged?.Invoke();
         return result;
     }

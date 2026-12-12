@@ -19,7 +19,25 @@ public sealed record Refusal(int Status, string Reason, string? ElevationNeeded 
 
 public sealed record SignedLeaseOffer(LeaseOffer Offer, byte[] Signature);
 
-public sealed record SealResult(IReadOnlyList<string> Accepted, IReadOnlyList<string> Rejected);
+/// <param name="Reasons">Why each of <paramref name="Rejected"/> was, by slug; absent from older brokers.</param>
+public sealed record SealResult(IReadOnlyList<string> Accepted, IReadOnlyList<string> Rejected, IReadOnlyDictionary<string, SealRejection>? Reasons = null);
+
+/// <summary>Why a seal left a secret out of the lease.</summary>
+/// <param name="Reason">
+/// <c>not-in-vault</c>: the broker's vault has no such secret (it hasn't loaded the latest file);
+/// <c>rolled-back</c>: left out below the version in <paramref name="Version"/>, which this broker already served;
+/// <c>dek-unreadable</c>: the sealed key doesn't open with this lease;
+/// <c>does-not-open</c>: the key doesn't open the broker's copy, version <paramref name="Version"/>, or its policy changed.
+/// </param>
+public sealed record SealRejection(string Reason, int? Version = null)
+{
+    public override string ToString() => Reason switch
+    {
+        "rolled-back" => $"rolled-back, below version {Version}",
+        "does-not-open" => $"does-not-open, broker has version {Version}",
+        _ => Reason,
+    };
+}
 
 public sealed record MintedPlaceholder(string Token, DateTimeOffset ExpiresAt)
 {
@@ -92,6 +110,9 @@ public sealed class BrokerState : IDisposable
 
     readonly HighWaterMarks? marks;
 
+    /// <summary>Secrets kept out of <see cref="vault"/> for being below their mark, with that mark.</summary>
+    Dictionary<string, int> leftOut = [];
+
     /// <param name="marks">Keeps the marks across restarts and locks; without it they last one lease.</param>
     public BrokerState(VaultDocument vault, LeaseTerms terms, AuditLog audit, Key identity, TimeProvider time, HighWaterMarks? marks = null)
     {
@@ -105,12 +126,18 @@ public sealed class BrokerState : IDisposable
         {
             foreach (var (slug, version) in marks.Load())
                 highWater[slug] = version;
-            var below = RolledBack(vault);
-            foreach (var slug in below)
-                audit.Append(new(AuditKind.Deny, Reason: $"secret-rolled-back: {slug}; left out until a newer version is saved"));
-            vault = vault with { Secrets = [.. vault.Secrets.Where(s => !below.Contains(s.Slug))] };
+            vault = LeaveOut(vault, RolledBack(vault), null);
         }
         this.vault = vault;
+    }
+
+    /// <summary>Drops <paramref name="below"/> from <paramref name="next"/>, auditing each not already left out. Call under <see cref="gate"/> or from the constructor.</summary>
+    VaultDocument LeaveOut(VaultDocument next, string[] below, string? leaseId)
+    {
+        foreach (var slug in below.Where(slug => !leftOut.ContainsKey(slug)))
+            audit.Append(new(AuditKind.Deny, leaseId, Reason: $"secret-rolled-back: {slug}; left out until a newer version is saved"));
+        leftOut = below.ToDictionary(slug => slug, slug => highWater[slug]);
+        return below.Length == 0 ? next : next with { Secrets = [.. next.Secrets.Where(s => !below.Contains(s.Slug))] };
     }
 
     string[] RolledBack(VaultDocument next) => next.Secrets
@@ -181,22 +208,31 @@ public sealed class BrokerState : IDisposable
             }
 
             var accepted = new Dictionary<string, LeasedKey>();
-            var rejected = new List<string>();
+            var rejected = new Dictionary<string, SealRejection>();
             try
             {
                 foreach (var (slug, box) in sealedDeks)
                 {
-                    var secret = vault.FindSecret(slug);
-                    var dek = secret is null ? null : SealedBox.Open(leaseKey!, box, LeaseOffer.DekContext(leaseId, slug, approvalKey));
-                    if (dek is null || Authenticate(secret!, dek, vault) is not { } key)
+                    if (vault.FindSecret(slug) is not { } secret)
                     {
-                        if (dek is not null)
-                            Array.Clear(dek);
-                        rejected.Add(slug);
+                        rejected.Add(slug, leftOut.TryGetValue(slug, out var mark) ? new("rolled-back", mark) : new("not-in-vault"));
+                        continue;
+                    }
+                    if (SealedBox.Open(leaseKey!, box, LeaseOffer.DekContext(leaseId, slug, approvalKey)) is not { } dek)
+                    {
+                        rejected.Add(slug, new("dek-unreadable"));
+                        continue;
+                    }
+                    if (Authenticate(secret, dek, vault) is not { } key)
+                    {
+                        Array.Clear(dek);
+                        rejected.Add(slug, new("does-not-open", secret.Version));
                         continue;
                     }
                     accepted.Add(slug, key);
                 }
+                foreach (var (slug, why) in rejected)
+                    audit.Append(new(AuditKind.Deny, leaseId, leaseDevice, Reason: $"seal-rejected: {slug}; {why}"));
                 if (marks is not null)
                     RaiseHighWater(accepted.Keys.Select(slug => vault.FindSecret(slug)!));
                 if (accepted.Count > 0)
@@ -207,7 +243,7 @@ public sealed class BrokerState : IDisposable
                         Array.Clear(old.Dek);
                     deks[slug] = key;
                 }
-                var result = new SealResult(accepted.Keys.ToArray(), rejected.ToArray());
+                var result = new SealResult(accepted.Keys.ToArray(), rejected.Keys.ToArray(), rejected);
                 accepted.Clear(); // The live lease owns these keys now.
                 return (result, null);
             }
@@ -232,7 +268,7 @@ public sealed class BrokerState : IDisposable
     /// means its policy changed without approval: the whole vault is refused and the previous one
     /// kept. A service whose policy changed loses its placeholders and elevations, which were
     /// approved for the old one. A secret below its high-water mark refuses the whole vault when
-    /// the current one serves it, and is left out when it is already out.
+    /// the current one serves it, and is left out (audited the first time) when it is already out.
     /// </summary>
     public VaultReload ReplaceVault(VaultDocument next)
     {
@@ -250,8 +286,7 @@ public sealed class BrokerState : IDisposable
                     audit.Append(new(AuditKind.Deny, lease?.Id, Reason: $"secret-rolled-back: {slug}; vault reload refused"));
                 return new([], [], rolledBack);
             }
-            if (below.Length > 0)
-                next = next with { Secrets = [.. next.Secrets.Where(s => !below.Contains(s.Slug))] };
+            next = LeaveOut(next, below, currentLease?.Id);
 
             var unapproved = deks
                 .Where(d => vault.FindSecret(d.Key) is { PolicyHash: not null } current
@@ -292,6 +327,23 @@ public sealed class BrokerState : IDisposable
             vault = next;
             return new(currentLease is null ? [] : next.Secrets.Where(s => !deks.ContainsKey(s.Slug)).Select(s => s.Slug).ToArray(), []);
         }
+    }
+
+    /// <summary>The current lease's id, or <c>null</c> without one.</summary>
+    public string? LeaseId
+    {
+        get
+        {
+            lock (gate)
+                return CurrentLease(time.GetUtcNow())?.Id;
+        }
+    }
+
+    /// <summary>Audits that the vault file changed but couldn't be read, so the previous vault is kept. <paramref name="why"/> never holds a value.</summary>
+    public void VaultUnreadable(string why)
+    {
+        lock (gate)
+            audit.Append(new(AuditKind.Deny, CurrentLease(time.GetUtcNow())?.Id, Reason: $"vault-unreadable: {why}; vault reload refused"));
     }
 
     /// <summary>Persist an advance before making its revision available to the lease. Call under <see cref="gate"/>.</summary>
