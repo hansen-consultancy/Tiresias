@@ -578,7 +578,7 @@ static class EnvCommand
     {
         if (await AppLink.StateAsync() is null)
             return null;
-        Console.WriteLine("Waiting for your answer in the Tiresias app...");
+        Console.Error.WriteLine("Waiting for your answer in the Tiresias app...");
         ControlReply? reply;
         try
         {
@@ -595,7 +595,7 @@ static class EnvCommand
         if (!reply.Ok)
             throw new InvalidOperationException(reply.Message ?? "The Tiresias app couldn't hand over the environment.");
         if (reply.Message is { } note)
-            Console.WriteLine(note);
+            Console.Error.WriteLine(note);
         return reply.Approved ? reply.Variables ?? new Dictionary<string, string>() : Denied;
     }
 
@@ -606,7 +606,7 @@ static class EnvCommand
     {
         if (DevcontainerFolders.AsksForTicket(DevcontainerTickets.FolderFor(commandLine, directory, Directory.Exists)))
             Console.Error.WriteLine($"The devcontainer asks for {DevcontainerWire.TicketVariable}, which only the Tiresias app hands out: start the app, then run this again.");
-        Console.WriteLine("Opening the sealed environment with Windows Hello...");
+        Console.Error.WriteLine("Opening the sealed environment with Windows Hello...");
         using var hello = HelloKeyWrapper.Open(create: false);
         var snapshot = EnvironmentStore.ReadForDelivery(hello);
         var endpoint = PlaceholderMinter.Endpoint;
