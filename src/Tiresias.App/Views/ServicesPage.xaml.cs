@@ -4,8 +4,10 @@ using System.Windows;
 using System.Windows.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Tiresias.Access;
 using Tiresias.Agent;
 using Tiresias.App.Logic;
+using Tiresias.Client;
 using Tiresias.Policy;
 using Tiresias.Vault;
 
@@ -48,7 +50,8 @@ public partial class ServicesPage : UserControl
 
 }
 
-public sealed record ServiceRow(string Slug, string Upstream, string Grants)
+/// <param name="IsSql">A SQL Server service, which Open in SSMS acts on.</param>
+public sealed record ServiceRow(string Slug, string Upstream, string Grants, bool IsSql = false)
 {
     public IReadOnlyList<DetailField> Details =>
     [
@@ -77,7 +80,7 @@ public sealed partial class ServicesViewModel : ObservableObject
     public ObservableCollection<string> Secrets { get; } = [];
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(RemoveCommand), nameof(EditCommand), nameof(UsageCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveCommand), nameof(EditCommand), nameof(UsageCommand), nameof(OpenInSsmsCommand))]
     public partial ServiceRow? SelectedRow { get; set; }
 
     [ObservableProperty]
@@ -88,6 +91,10 @@ public sealed partial class ServicesViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool NeedsUnlock { get; set; }
+
+    /// <summary>The last Open in SSMS found no SSMS, so the Get SSMS link shows beside the message.</summary>
+    [ObservableProperty]
+    public partial bool OffersSsmsDownload { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsListing))]
@@ -242,6 +249,55 @@ public sealed partial class ServicesViewModel : ObservableObject
     {
         if (SelectedRow is { } row && Load()?.FindService(row.Slug) is { } service)
             new UsageWindow(service) { Owner = Owner() }.ShowDialog();
+    }
+
+    bool CanOpenInSsms() => SelectedRow is { IsSql: true };
+
+    /// <summary>SSMS as the workday lease's temporary login; locking or quitting clears the password from the clipboard at once.</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenInSsms))]
+    async Task OpenInSsms()
+    {
+        if (SelectedRow is not { } row)
+            return;
+        OffersSsmsDownload = false;
+        if (App.Current.Host.Keys.Hello is null)
+            await App.Current.UnlockAsync(PromptReason.Services, interactive: true);
+        RefreshLockState();
+        if (App.Current.Host.Keys.Hello is null)
+        {
+            Message = Text.Get("Services_Ssms_Locked");
+            return;
+        }
+        var outcome = await Ssms.OpenAsync(row.Slug, ApproveSsmsAsync, ct: App.Current.Lifetime);
+        AppLog.Info($"ssms {row.Slug}: {outcome.Status}");
+        OffersSsmsDownload = outcome.Status == SsmsStatus.NotInstalled;
+        Message = SsmsMessage.Of(outcome);
+    }
+
+    static async Task<SignedApproval?> ApproveSsmsAsync(AccessRequest request, IReadOnlyList<string> lines, CancellationToken ct)
+    {
+        if (!await App.Current.Consent.AskSsmsAsync(request.ServiceSlug, lines, ct))
+            return null;
+        // The demo has no lease to sign with; Ssms's demo machine checks the request, not a signature.
+        if (DemoMode.On)
+            return new SignedApproval(Approval.ForMint("demo", request, DateTimeOffset.UtcNow).Canonical(), []);
+        if (App.Current.Host.Keys.Hello is not { } hello)
+            return null;
+        try
+        {
+            return Approvals.Mint(hello, request);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    [RelayCommand]
+    static void GetSsms()
+    {
+        if (!DemoMode.On)
+            Desktop.Open("https://aka.ms/ssms");
     }
 
     public void SetUpSql()
@@ -500,7 +556,7 @@ public sealed partial class ServicesViewModel : ObservableObject
         foreach (var secret in vault.Secrets.Select(s => s.Slug).Order(StringComparer.Ordinal))
             Secrets.Add(secret);
         foreach (var service in vault.Services.OrderBy(s => s.Slug, StringComparer.Ordinal))
-            Rows.Add(new(service.Slug, service.Upstream.ToString(), string.Join("\n", service.Grants.Select(g => Describe(g, vault)))));
+            Rows.Add(new(service.Slug, service.Upstream.ToString(), string.Join("\n", service.Grants.Select(g => Describe(g, vault))), service.Upstream.Scheme == "mssql"));
         if (Rows.Count == 0)
             Message = Text.Get("Services_None");
     }
@@ -514,5 +570,40 @@ public sealed partial class ServicesViewModel : ObservableObject
         if (vault.FindSecret(grant.SecretSlug) is null)
             text += Text.Get("Services_GrantSecretMissing");
         return text;
+    }
+}
+
+/// <summary>An <see cref="SsmsOutcome"/> in the app's words, from <c>Strings.resx</c>.</summary>
+static class SsmsMessage
+{
+    public static string Of(SsmsOutcome outcome)
+    {
+        var target = outcome.Database is { } db ? $"{outcome.Server}/{db}" : outcome.Server ?? "";
+        var message = outcome.Status switch
+        {
+            SsmsStatus.Opened when outcome.Detail is not null => Text.Format("Services_Ssms_NotCopied", target, outcome.Login ?? ""),
+            SsmsStatus.Opened => Text.Format("Services_Ssms_Opened", target, outcome.Login ?? ""),
+            SsmsStatus.Demo => Text.Format("Services_Ssms_Demo", target, outcome.Login ?? ""),
+            SsmsStatus.NotInstalled => Text.Get("Services_Ssms_NotInstalled"),
+            SsmsStatus.NotSql => Text.Format("Services_Ssms_NotSql", outcome.Service),
+            SsmsStatus.NoLoginGrant => Text.Format("Services_Ssms_NoLoginGrant", outcome.Service),
+            SsmsStatus.UnknownGrant => Text.Format("Services_Ssms_UnknownGrant", outcome.Service, outcome.Grant ?? ""),
+            SsmsStatus.Locked => Text.Get("Services_Ssms_Locked"),
+            SsmsStatus.BrokerFailed => Text.Format("Services_Ssms_BrokerFailed", outcome.Detail ?? ""),
+            SsmsStatus.LaunchFailed => Text.Format("Services_Ssms_LaunchFailed", outcome.Detail ?? ""),
+            _ => Text.Get("Services_Ssms_NotApproved"),
+        };
+        if (!outcome.Ok)
+            return message;
+        var notes = outcome.Notes.Select(note => note switch
+        {
+            SsmsNote.GrantDowngraded => Text.Get("Services_Ssms_NoteDowngraded"),
+            SsmsNote.TickTrustServerCertificate => Text.Get("Services_Ssms_NoteTrust"),
+            SsmsNote.TickEncrypt => Text.Get("Services_Ssms_NoteEncrypt"),
+            SsmsNote.TickEncryptStrict => Text.Get("Services_Ssms_NoteEncryptStrict"),
+            SsmsNote.NoDatabase => Text.Get("Services_Ssms_NoteNoDatabase"),
+            _ => Text.Get("Services_Ssms_NoteShared"),
+        });
+        return string.Join("\n", notes.Prepend(message));
     }
 }

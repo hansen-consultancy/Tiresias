@@ -8,6 +8,14 @@ its section below.
 
 ## [Unreleased]
 
+### Added
+
+- **Open a SQL service in SSMS.** `tir sql ssms <service>` and **Open in SSMS** on the Services page
+  start SQL Server Management Studio as the workday's temporary SQL login, read-only unless
+  `--ceiling` names a wider grant. SSMS takes no password on its command line, so the password goes
+  to the clipboard for 45 s, kept out of clipboard history and sync, and is cleared sooner when you
+  lock or press Ctrl+C. Don't tick SSMS's **Remember password**.
+
 ## [0.8.1] - 2026-12-12
 
 ### Security

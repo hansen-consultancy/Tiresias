@@ -329,6 +329,23 @@ personal access token.
 7. Quit the app: the restore says the app isn't running.
 8. Clean up: `tir env nuget remove <source-url>`, `tir env remove FEED_PAT`.
 
+## 13. Open a SQL service in SSMS
+
+Needs SSMS and a SQL service set up with **Set up a SQL Server** whose `read` grant issues logins.
+
+1. Without SSMS (or on a PC without it), `tir sql ssms <service>` says SSMS isn't installed and
+   asks nothing. The Services page's **Open in SSMS** shows **Get SSMS** beside its message.
+2. Lock Tiresias: `tir sql ssms <service>` says to unlock first, before any dialog.
+3. Unlocked: the consent dialog lists the service, `read`, the shared workday login and the
+   clipboard hold. Deny: nothing starts. Allow and confirm with Windows Hello: SSMS opens with
+   server, database and login filled in; paste the password. `tir` counts down 45 s, then clears.
+4. Copy something else during the hold: it is still there afterwards.
+5. Again with `--ceiling write`, and with a grant that needs elevation: the second says it used the
+   lesser grant. `--ceiling nope` is refused.
+6. During the hold, press Ctrl+C (in `tir`) or lock Tiresias (in the app): the clipboard is empty
+   at once. Win+V's history never shows the password.
+7. Lock Windows with SSMS connected: its next query fails, the session was killed.
+
 ## Demo mode: made-up data, for screenshots and visual testing
 
 A **Debug** build started with `--demo` runs on a made-up machine instead of yours, so every
