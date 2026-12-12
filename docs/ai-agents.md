@@ -36,9 +36,9 @@ and the snippet never needs changing:
   `<SLUG>_SQL_URL`, `GH_TOKEN`), `tir run --only`, and what needs no command (user secrets, NuGet).
 - **When something is missing:** stop and tell you, with the command that would set it up.
 
-`tir run` writes its own lines (waiting for the app, Windows Hello, the app's answer) to stderr, so
-standard output is the command's alone. That lets it start a stdio MCP server whose key it holds:
-`tir run --only NAME -- <server>`, registered as the agent's MCP command.
+`tir run` and `tir exec` write their own lines (what is asked, waiting for the app, Windows Hello, the
+app's answer) to stderr, so standard output is the command's alone. That lets either start a stdio
+MCP server: `tir run --only NAME -- <server>`, registered as the agent's MCP command.
 
 Every command and flag the instructions name is checked against `tir`'s own usage by a test, and
 every command in the usage against what `tir` dispatches, so a renamed command fails the build

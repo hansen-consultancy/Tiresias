@@ -10,10 +10,10 @@ its section below.
 
 ### Fixed
 
-- **`tir run` no longer writes its own lines to standard output.** "Waiting for your answer in the
-  Tiresias app...", the Windows Hello line and the app's answer now go to stderr, so a command's
-  output is its own. An MCP server started through `tir run` failed in clients that read every line
-  of standard output as JSON.
+- **`tir run` and `tir exec` no longer write their own lines to standard output.** What `tir exec`
+  asks for, "Waiting for your answer in the Tiresias app...", the Windows Hello line and the app's
+  answer now go to stderr, so a command's output is its own. An MCP server started through `tir run`
+  failed in clients that read every line of standard output as JSON.
 
 - **Checking for updates no longer fails with "GitHub didn't answer"** when GitHub's API rate limit
   for your network is used up. The app now reads the update straight from the release's files, which
