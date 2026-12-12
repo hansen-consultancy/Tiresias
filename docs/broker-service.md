@@ -36,6 +36,15 @@ open it or write the files only it can write.
   loaded, and refuses a vault below it whether a lease is open or not. A secret below its mark at
   start is left out, and audited, until a newer one is saved; a reload that still holds it keeps it
   out and loads the rest. Only going below a version the service serves refuses the whole vault.
+- **A refused reload says why, in Activity.** Nothing reads the service's console, so every reason
+  it keeps its old vault is an audit record, which reaches the app's Activity through the broker
+  journal: `vault-unreadable` (the file can't be read or parsed), `secret-rolled-back`,
+  `policy-not-approved`. A refused file is tried again when it changes and when a lease begins or
+  ends, since a refusal can depend on the lease (its keys, its marks) or on access fixed without
+  touching the file. A seal that leaves a secret out is audited too (`seal-rejected: <slug>;
+  <why>`), and `tir unlock` and the app say why for each: the broker has no such secret or an
+  older version (it hasn't loaded the latest `vault.json`), the copy is below its mark, or the key
+  doesn't open it.
 - **The trust chain moves.** Install verifies the user's solo chain against the genesis pinned in
   the Keyring and copies it into the service's folder. From then on the service's copy is the
   chain; `tir trust bind-hello` extends it with `POST /trust/chain` as with any broker.
@@ -43,7 +52,8 @@ open it or write the files only it can write.
   user), so install re-pins the solo tenant to it, and uninstall back to the app's.
 - **The app hosts the broker only when the service isn't installed.** With the service, the agent
   watches the vault and seals new or re-sealed secrets to the open lease over HTTP, which the
-  in-app broker did through a callback. The agent checks the service every 15 seconds, so an install
+  in-app broker did through a callback (`SoloBroker.SecretsUnleased`, left unset in the service,
+  which can't call into the user's session). The agent checks the service every 15 seconds, so an install
   or uninstall while it stays unlocked switches it over: uninstalled, the app's own broker starts again
   and needs an unlock for its lease.
 - **Admin once.** Install and uninstall need an elevated `tir`. Nothing else does.
@@ -85,7 +95,10 @@ B can't be hardened: a process can't keep its memory from another process of the
 
 - `BrokerStateTests`: persisted marks survive a new `BrokerState`; a vault below them is refused
   without a lease; a secret below its mark at start is left out and audited, and does not block
-  reloading the rest.
+  reloading the rest; one left out at a reload is audited once; a seal says, and audits, why each
+  secret was rejected; an unreadable vault is audited.
+- `VaultFileReloaderTests`: an unreadable file is audited once and loaded once fixed; a refused
+  file is tried again at the next lease, not at every request.
 - `DoctorTests`: the three "broker process" lines.
 - `BrokerServiceLayoutTests`: paths, the `service.json` round trip, and the `sc.exe` arguments
   (binary path quoted, virtual account).

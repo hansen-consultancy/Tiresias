@@ -53,4 +53,5 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           pre=""; case "$version" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Tiresias packages $version" --notes-file "$RUNNER_TEMP/notes.md" $pre
+          # Never Latest: installed apps update from the Latest release's assets (app-release.yml).
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Tiresias packages $version" --notes-file "$RUNNER_TEMP/notes.md" $pre --latest=false

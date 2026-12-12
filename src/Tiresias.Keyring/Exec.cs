@@ -42,7 +42,7 @@ static class Exec
             if (ExecPlan.LoginGrant(service, ceiling) is { } login)
                 lines.Add($"  {service.Slug}: a temporary SQL login ({login.Name}) in {ExecPlan.EnvName(service.Slug)}_CONNECTION_STRING, dropped when the lease ends");
         foreach (var line in lines)
-            Console.WriteLine(line);
+            Console.Error.WriteLine(line);
         if (!await AppLink.ApproveAsync($"tir exec {Path.GetFileName(args.Rest[0])}", lines))
             return Fail("Not approved.");
         using var client = BrokerClient.For(await Commands.ReachableBrokerAsync());

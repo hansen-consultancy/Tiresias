@@ -29,7 +29,7 @@ static class AppLink
         try
         {
             if (await StateAsync() is not null)
-                Console.WriteLine("Waiting for your answer in the Tiresias app...");
+                Console.Error.WriteLine("Waiting for your answer in the Tiresias app...");
             reply = await TryAsync(new(ControlRequest.Consent, lines, title), ConsentWait);
         }
         catch (OperationCanceledException)
@@ -39,7 +39,7 @@ static class AppLink
         }
         if (reply is { Ok: true })
         {
-            Console.WriteLine(reply.Approved ? "Approved in the Tiresias app." : "Denied in the Tiresias app.");
+            Console.Error.WriteLine(reply.Approved ? "Approved in the Tiresias app." : "Denied in the Tiresias app.");
             return reply.Approved;
         }
         if (reply?.Message is { } message)

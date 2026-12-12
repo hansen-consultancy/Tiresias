@@ -16,6 +16,22 @@ its section below.
   to the clipboard for 45 s, kept out of clipboard history and sync, and is cleared sooner when you
   lock or press Ctrl+C. Don't tick SSMS's **Remember password**.
 
+### Fixed
+
+- **The broker service no longer refuses a changed vault without saying why.** When it can't read
+  `vault.json`, or refuses it (an older copy restored, services changed without your approval), it
+  now records why in Activity, and tries again at the next unlock instead of keeping the old vault
+  until the file changes again. `tir unlock` and the app also say why the broker rejected each
+  secret, for example that it still has an older version because it hasn't loaded the latest vault.
+- **`tir run` and `tir exec` no longer write their own lines to standard output.** What `tir exec`
+  asks for, "Waiting for your answer in the Tiresias app...", the Windows Hello line and the app's
+  answer now go to stderr, so a command's output is its own. An MCP server started through `tir run`
+  failed in clients that read every line of standard output as JSON.
+- **Checking for updates no longer fails with "GitHub didn't answer"** when GitHub's API rate limit
+  for your network is used up. The app now reads the update straight from the release's files, which
+  that limit doesn't count. Apps from before this release still check the old way, so install this
+  one by hand if the check keeps failing.
+
 ## [0.8.0] - 2026-12-03
 
 ### Upgrade
