@@ -69,15 +69,16 @@ public class SsmsPlanTests
     }
 
     [Test]
-    public void Consent_lines_describe_the_request_then_the_shared_login_and_the_clipboard()
+    public void Consent_lines_lead_with_what_happens_then_describe_the_request()
     {
         var request = SsmsPlan.Request(Db, Db.Grants[0], null);
         var lines = SsmsPlan.ConsentLines(Db, Db.Grants[0], request);
-        Assert.That(lines.Take(Consent.Describe(request, Db).Count), Is.EqualTo(Consent.Describe(request, Db)));
-        Assert.That(lines, Has.Some.Contains("shop-db/read"));
-        Assert.That(lines, Has.Some.Contains("share the login"));
-        Assert.That(lines, Has.Some.Contains("clipboard").And.Contains("45 s"));
-        Assert.That(lines, Has.None.Contains("doesn't issue a login"));
+        var describe = Consent.Describe(request, Db);
+        Assert.That(lines.TakeLast(describe.Count), Is.EqualTo(describe));
+        Assert.That(lines[0], Is.EqualTo("Opens SSMS as the read login for shop-db."));
+        Assert.That(lines.Take(3), Has.Some.Contains("clipboard").And.Contains("45 s"));
+        Assert.That(lines.Take(3), Has.Some.Contains("shared with apps"));
+        Assert.That(lines, Has.None.Contains("needs elevation"));
         Assert.That(SsmsPlan.ConsentLines(Db, Db.Grants[0], request, downgraded: true), Has.Some.Contains("this uses read"));
     }
 

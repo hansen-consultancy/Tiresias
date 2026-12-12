@@ -93,16 +93,23 @@ public static class Ssms
             return Fail(SsmsStatus.NotApproved, grant.Name, problem);
 
         SignedApproval? signed;
+        string? signProblem = null;
         try
         {
             signed = await approve(request, SsmsPlan.ConsentLines(service, grant, request, pick.Downgraded), ct);
         }
-        catch (Exception e) when (e is OperationCanceledException or InvalidOperationException or CryptographicException or IOException)
+        catch (OperationCanceledException)
         {
-            signed = null;
+            (signed, signProblem) = (null, "cancelled");
+        }
+        catch (Exception e) when (e is InvalidOperationException or CryptographicException or IOException)
+        {
+            // Windows Hello's or the lease's reason (HelloException is an InvalidOperationException);
+            // these name no secret, and a silent "not approved" after a yes leaves the user guessing.
+            (signed, signProblem) = (null, e.Message.TrimEnd('.'));
         }
         if (signed is null || ct.IsCancellationRequested)
-            return Fail(SsmsStatus.NotApproved, grant.Name);
+            return Fail(SsmsStatus.NotApproved, grant.Name, signProblem ?? (ct.IsCancellationRequested ? "cancelled" : null));
         if (signed.Approval is null || Approval.Parse(signed.Approval) is not { Op: Approval.MintOp } approval || approval.LeaseId != leaseId || approval.ToAccessRequest() != request)
             return Fail(SsmsStatus.NotApproved, grant.Name, "the approval is not for this request");
 

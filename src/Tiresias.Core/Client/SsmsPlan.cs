@@ -61,12 +61,17 @@ public static class SsmsPlan
     /// <summary>The consent prompt: the request as every placeholder shows it, then what SSMS adds. Never a password.</summary>
     public static IReadOnlyList<string> ConsentLines(Service service, Grant grant, AccessRequest request, bool downgraded = false)
     {
-        var lines = Consent.Describe(request, service).ToList();
-        lines.Add($"Opens SQL Server Management Studio as the temporary SQL login for {service.Slug}/{grant.Name}.");
-        lines.Add("Apps using that grant share the login; it is dropped when the workday lease ends (lock or 10 h).");
-        lines.Add($"The password goes to the clipboard, kept out of clipboard history and sync, for {ClipboardHold.TotalSeconds:0} s.");
+        // What happens first: the consent dialog shows only the top few lines without scrolling.
+        List<string> lines =
+        [
+            $"Opens SSMS as the {grant.Name} login for {service.Slug}.",
+            $"Password on the clipboard for {ClipboardHold.TotalSeconds:0} s (not in history or sync).",
+            "Login shared with apps until the workday lease ends.",
+        ];
         if (downgraded)
-            lines.Add($"The grant asked for doesn't issue a login without elevation, so this uses {grant.Name}.");
+            lines.Add($"The grant asked for needs elevation, so this uses {grant.Name}.");
+        lines.Add("");
+        lines.AddRange(Consent.Describe(request, service));
         return lines;
     }
 
