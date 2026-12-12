@@ -8,6 +8,13 @@ its section below.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-12
+
+### Security
+
+- **Takes the .NET 11.0.1 packages.** Two .NET advisories (CVE-2026-128145, CVE-2026-136570) mark
+  System.Text.Json 11.0.0 open to denial of service.
+
 ### Fixed
 
 - **`tir run` and `tir exec` no longer write their own lines to standard output.** What `tir exec`
@@ -852,7 +859,8 @@ were published as 0.2.0 and are unchanged.
   - `Tiresias.Core` is the vault, the trust chain, grants, leases and the audit log.
   - `Tiresias.Protocol` holds the wire formats.
 
-[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.8.0...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.8.1...HEAD
+[0.8.1]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.8.0...app-v0.8.1
 [0.8.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.1...app-v0.8.0
 [0.7.1]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.0...app-v0.7.1
 [0.7.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.6.0...app-v0.7.0
