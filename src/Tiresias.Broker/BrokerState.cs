@@ -153,7 +153,8 @@ public sealed class BrokerState : IDisposable
     public event Action<string, string>? LeaseEnded;
 
     /// <summary>Opens a new lease, ending any current one. The offer is signed by the broker identity.</summary>
-    public SignedLeaseOffer BeginLease(string device)
+    /// <param name="continuous">A 24-hour background lease without the daily cutoff, for unattended work.</param>
+    public SignedLeaseOffer BeginLease(string device, bool continuous = false)
     {
         lock (gate)
         {
@@ -165,13 +166,16 @@ public sealed class BrokerState : IDisposable
             }
 
             var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
-            lease = Lease.Begin(id, now, terms);
+            var leaseTerms = continuous
+                ? new LeaseTerms(TimeSpan.FromHours(Math.Max(24, terms.MaxDuration.TotalHours)), (TimeOnly?)null, terms.HeartbeatTimeout, terms.Zone)
+                : terms;
+            lease = Lease.Begin(id, now, leaseTerms);
             leaseEnding = new();
             if (marks is null)
                 RaiseHighWater(vault.Secrets);
             leaseKey = Key.Create(KeyAgreementAlgorithm.X25519);
             leaseDevice = device;
-            audit.Append(new(AuditKind.LeaseBegin, id, device));
+            audit.Append(new(AuditKind.LeaseBegin, id, device, Reason: continuous ? "continuous" : null));
 
             var offer = new LeaseOffer(id, leaseKey.PublicKey.Export(KeyBlobFormat.RawPublicKey),
                 DateTimeOffset.FromUnixTimeSeconds(lease.HardCapAt.ToUnixTimeSeconds()));

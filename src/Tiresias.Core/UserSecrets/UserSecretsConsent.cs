@@ -14,7 +14,8 @@ public enum ConsentAnswer
 /// </summary>
 /// <param name="Executable">Image path of the process on the pipe, as the agent saw it; <c>null</c> when it couldn't tell.</param>
 /// <param name="Folder">The folder the client requested when asking for sealed environment variables.</param>
-public sealed record UserSecretsConsentRequest(string? Executable, string UserSecretsId, IReadOnlyList<string> Keys, string? Folder = null)
+/// <param name="ProcessId">Kernel-identified process id on the pipe, when available, for session-tree attribution.</param>
+public sealed record UserSecretsConsentRequest(string? Executable, string UserSecretsId, IReadOnlyList<string> Keys, string? Folder = null, int? ProcessId = null)
 {
     /// <summary>An app asking for the sealed variables marked for configuration, not for a user-secrets file.</summary>
     public bool IsEnvironment => UserSecretsId == EnvironmentVariables.EnvironmentFile.Id;

@@ -100,6 +100,16 @@ public static class RecoveryRestore
                 changes.Add((path, digest, () => WriteText(path, text)));
         }
 
+        if (AutoModeStore.IsSealed)
+        {
+            var path = AutoModeStore.FilePath;
+            var digest = Digest(path);
+            var (outcome, text, opens) = AutoModeStore.Rewrap(hello, recovery);
+            Count(outcome, opens, "auto-mode");
+            if (outcome == RewrapOutcome.Rewrapped)
+                changes.Add((path, digest, () => WriteText(path, text)));
+        }
+
         var solo = current is null && recoveryOpens == 0 ? RecoveryKey.VerifySoloPaper(recoveryKey) : SoloPaperProof.NoSolo;
         var (enroll, otherKeyKept) = PlanEnrollment(current, legacy, offered, items, recoveryOpens, solo);
         Apply(() =>
@@ -165,7 +175,7 @@ public static class RecoveryRestore
     /// Whether anything sealed is here: a vault secret or a sealed <c>secrets.json</c>. With no
     /// recovery key stored, that means the files came from another PC or an earlier setup. No prompt.
     /// </summary>
-    public static bool AnythingSealed() => AnythingSealed(VaultPaths(), Projects(), EnvironmentStore.FilePath) || AlertsStore.IsSealed;
+    public static bool AnythingSealed() => AnythingSealed(VaultPaths(), Projects(), EnvironmentStore.FilePath) || AlertsStore.IsSealed || AutoModeStore.IsSealed;
 
     internal static bool AnythingSealed(IEnumerable<string> vaults, IEnumerable<UserSecretsFolder> projects, string environmentPath) =>
         vaults.Any(path => VaultFile.Load(path).Secrets.Count > 0)
@@ -187,6 +197,8 @@ public static class RecoveryRestore
             names.Add("environment variables");
         if (AlertsStore.IsSealed && !AlertsStore.Opens(hello))
             names.Add("alerts");
+        if (AutoModeStore.IsSealed && !AutoModeStore.Opens(hello))
+            names.Add("auto-mode");
         return names;
     }
 
@@ -217,6 +229,8 @@ public static class RecoveryRestore
             .Select(f => (f.Id, Text: File.ReadAllText(f.FilePath))).ToList();
         if (AlertsStore.IsSealed)
             files.Add((AlertsFile.Id, File.ReadAllText(AlertsStore.FilePath)));
+        if (AutoModeStore.IsSealed)
+            files.Add((AutoMode.AutoModeFile.Id, File.ReadAllText(AutoModeStore.FilePath)));
         var environment = EnvironmentStore.Exists;
         return wrapper => secrets.Any(s => Opens(s, wrapper))
             || files.Any(f => UserSecretsVault.Opens(f.Id, f.Text, wrapper))

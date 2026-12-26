@@ -2,9 +2,11 @@ using System.Net.Http;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using Tiresias.Access;
 using Tiresias.Agent;
 using Tiresias.App.Logic;
 using Tiresias.App.Views;
+using Tiresias.AutoMode;
 using Tiresias.Decoys;
 using Tiresias.EnvironmentVariables;
 using Tiresias.Protocol;
@@ -31,6 +33,7 @@ public partial class App : Application
     TrayController? tray;
     AppUpdates? updates;
     AppAlerts? alerts;
+    AppAutoMode? autoMode;
     readonly AzureCliSignOut azureCli = new();
     /// <summary>Whether the Windows session is locked or disconnected, as the last session switch said; assumed not at start.</summary>
     volatile bool sessionLocked;
@@ -42,6 +45,9 @@ public partial class App : Application
 
     /// <summary>Out-of-band alerts (docs/alerts.md): opened at unlock, kept while locked.</summary>
     internal AppAlerts Alerts => alerts!;
+
+    /// <summary>Autonomous mode: background-on-lock continuous leases, session-tree memory, and the LLM Guardian.</summary>
+    internal AppAutoMode AutoMode => autoMode!;
 
     internal ConsentPresenter Consent => consent!;
 
@@ -56,7 +62,7 @@ public partial class App : Application
 
     /// <summary>A window that must not be interrupted (consent, secrets editor, services, first run, recovery) is open.</summary>
     internal bool Busy => consent?.Busy == true || (windows.TryGetValue(typeof(StatusWindow), out var status) && ((StatusWindow)status).Editing)
-        || windows.ContainsKey(typeof(FirstRunWindow)) || windows.ContainsKey(typeof(RecoveryWindow));
+        || windows.ContainsKey(typeof(FirstRunWindow)) || windows.ContainsKey(typeof(RecoveryWindow)) || windows.ContainsKey(typeof(AutoModeWindow));
 
     internal static new App Current => (App)Application.Current;
 
@@ -99,12 +105,39 @@ public partial class App : Application
         consent = new ConsentPresenter(Dispatcher);
         // Before the agent starts: the solo broker audits a trust chain it rejects at startup.
         alerts = new AppAlerts();
+        autoMode = new AppAutoMode();
+        autoMode.Changed += () => Dispatcher.BeginInvoke(Refresh);
         var alertCenter = alerts.Center;
         guard = new ProgramGuard();
-        host = new AgentHost(consent, guard.CheckAsync);
+        host = new AgentHost(consent, guard.CheckAsync)
+        {
+            KeepOnSessionLock = () => autoMode.KeepOnSessionLock,
+        };
         consent.Unlock = async program => (await UnlockAsync(PromptReason.ProgramAsked(program), interactive: true)).Ok;
         consent.Gate = guard.Decide;
         consent.SessionLocked = () => sessionLocked;
+        consent.AutoDecide = async (req, ct) =>
+        {
+            var policy = await guard.CheckAsync(req.Executable, ct);
+            if (policy.Refusal is not null)
+                return new(true, ConsentAnswer.Deny, policy.Refusal);
+            var caller = ProcessTree.ResolveCaller(req.ProcessId, req.Executable);
+            var domain = req.IsEnvironment ? "dotnet-config" : "usersecrets";
+            var kind = req.IsEnvironment ? AutoRequestKind.DotNetConfiguration : AutoRequestKind.UserSecrets;
+            var targets = req.IsEnvironment ? req.Keys : [$"secrets:{req.UserSecretsId} ({string.Join(", ", req.Keys)})"];
+            return await autoMode.AdjudicateAsync(caller, domain, kind, CredentialDeliveryKind.RawValue, targets,
+                req.Folder, policy.Scope, sessionLocked, host, alertCenter, req.Keys, ct: ct);
+        };
+        consent.RememberSession = req => _ = Task.Run(async () =>
+        {
+            var policy = await guard.CheckAsync(req.Executable, CancellationToken.None);
+            if (policy.Refusal is not null)
+                return;
+            var caller = ProcessTree.ResolveCaller(req.ProcessId, req.Executable);
+            var domain = req.IsEnvironment ? "dotnet-config" : "usersecrets";
+            var targets = req.IsEnvironment ? req.Keys : [$"secrets:{req.UserSecretsId} ({string.Join(", ", req.Keys)})"];
+            autoMode.RememberHumanSession(caller, domain, targets, req.Folder, policy.Scope);
+        });
         consent.Alert = (kind, asker, names) => _ = Task.Run(() => alertCenter.Raise(
             Tiresias.Alerts.AlertSources.Asked(kind, asker.Image, asker.ProcessId, names, ParentsOf(asker.ProcessId), DateTimeOffset.UtcNow)));
         consent.NotMe = (asker, asked, names) =>
@@ -155,12 +188,25 @@ public partial class App : Application
         tray = new TrayController(this);
         host.StateChanged += () =>
         {
-            // The first unlock opens alerts.json; from then on alerts work while locked too.
+            // The first unlock opens alerts.json and automode.json; alerts keep working while locked, and background mode upgrades the lease.
             if (host.Keys.Hello is { } hello)
+            {
                 _ = Task.Run(() => alerts.Unlocked(hello));
-            // Locked: every terminal asks again, as it would after a restart.
+                _ = Task.Run(async () =>
+                {
+                    var wasOpen = autoMode.Opened;
+                    autoMode.Unlocked(hello);
+                    if (!wasOpen && autoMode.KeepOnSessionLock && KeyringStore.Lease is { } openLease
+                        && openLease.HardCapAt - DateTimeOffset.UtcNow < TimeSpan.FromHours(12))
+                        await host.EnsureContinuousLeaseAsync();
+                });
+            }
+            // Locked: every terminal and session grant asks again, as it would after a restart.
             if (!host.Keys.IsUnlocked)
+            {
                 ClearEnvironmentConsent();
+                autoMode.Locked();
+            }
             Dispatcher.BeginInvoke(Refresh);
         };
         host.DecoyTouched += OnDecoyTouched;
@@ -281,7 +327,8 @@ public partial class App : Application
 
     internal AgentSnapshot Snapshot() =>
         new(!FirstRunPlan.Needed(SetupFacts()), host!.Keys.IsUnlocked, KeyringStore.Broker is not null, KeyringStore.Tenant is { Solo: true },
-            KeyringStore.Lease?.HardCapAt, host.SoloBrokerProblem);
+            KeyringStore.Lease?.HardCapAt, host.SoloBrokerProblem, autoMode?.KeepOnSessionLock == true,
+            autoMode?.Effective.Mode ?? AutoModeLevel.Off);
 
     internal void Refresh() => tray?.Refresh(Snapshot());
 
@@ -338,23 +385,28 @@ public partial class App : Application
 
     /// <summary>The Windows Hello prompt, then the lease. Interactive: problems get a window with a way forward.</summary>
     /// <returns>Whether the agent ended up unlocked, and what to tell <c>tir</c>.</returns>
-    internal async Task<(bool Ok, string Message)> UnlockAsync(PromptReason why, bool interactive)
+    internal async Task<(bool Ok, string Message)> UnlockAsync(PromptReason why, bool interactive, bool background = false)
     {
         // After "This wasn't me" only the user, from the app, unlocks: tir, a terminal or NuGet asking can't.
         if (!interactive && guard!.Current.LockedDown)
             return (false, Text.Get("Lockdown_UnlockFromApp"));
+        if (!interactive && sessionLocked)
+            return (false, Text.Get("AutoMode_LockedWhileAway"));
+        if (background)
+            autoMode!.EnableBackgroundForSession();
         // A caller joining an unlock under way sees the first caller's reason: there is one prompt.
         using var because = HelloPrompts.Because(why);
         try
         {
-            var result = await unlocking.RunAsync(host!.UnlockAsync);
+            var continuous = background || autoMode!.KeepOnSessionLock;
+            var result = await unlocking.RunAsync(() => host!.UnlockAsync(continuous));
             Refresh();
             if (result is { Ok: false })
             {
                 AppLog.Info($"unlocked, lease not opened: {result.Message}");
                 if (interactive)
-                    ProblemWindow.Show(host.SoloBrokerProblem is not null ? ProblemKind.SoloBrokerDown : ProblemKind.BrokerRefused, result.Message,
-                        retry: () => _ = UnlockAsync(why, true), openStatus: () => ShowWindow<StatusWindow>());
+                    ProblemWindow.Show(host!.SoloBrokerProblem is not null ? ProblemKind.SoloBrokerDown : ProblemKind.BrokerRefused, result.Message,
+                        retry: () => _ = UnlockAsync(why, true, background), openStatus: () => ShowWindow<StatusWindow>());
                 return (true, Text.Format("Unlock_NoLease", result.Message));
             }
             if (interactive)
@@ -366,7 +418,7 @@ public partial class App : Application
         {
             Refresh();
             if (interactive)
-                ProblemWindow.Show(e, "unlock", retry: () => _ = UnlockAsync(why, true), finishSetup: ShowHome);
+                ProblemWindow.Show(e, "unlock", retry: () => _ = UnlockAsync(why, true, background), finishSetup: ShowHome);
             else
                 AppLog.Error(e, "unlock from tir");
             return (false, e.Message);
@@ -395,6 +447,7 @@ public partial class App : Application
     async Task NotMeAsync(Asker asker, string asked, IReadOnlyList<string>? names)
     {
         AppLog.Info($"this wasn't me: {asker.Image ?? "unknown program"} asked for {asked}");
+        autoMode?.SetPaused(paused: true, pauseBackground: true);
         await LockAsync();
         var (process, chain, sha) = await Task.Run(() =>
         {
@@ -530,11 +583,17 @@ public partial class App : Application
         var accesses = variables.Select(v => EnvironmentVariableAccess.For(snapshot.Environment, v.Name, devcontainer.Folder, endpoint)).ToArray();
         if (!devcontainerTickets.AllAllowed(ticket, accesses, scope: "env"))
         {
-            var answer = await consent!.AskDevcontainerAsync(devcontainer.Folder, terms, ct);
+            var devCaller = SessionPrincipal.Resolve([], program);
+            var allPlaceholders = variables.All(v => snapshot.Environment.PlaceholderFor(v.Name) is not null);
+            var auto = await autoMode!.AdjudicateAsync(devCaller, "devcontainer-env", AutoRequestKind.Devcontainer,
+                allPlaceholders ? CredentialDeliveryKind.Placeholder : CredentialDeliveryKind.RawValue,
+                terms, devcontainer.Folder, default, sessionLocked, host, alerts?.Center, terms, ct: ct);
+            var answer = auto.Handled ? auto.Answer : await consent!.AskDevcontainerAsync(devcontainer.Folder, terms, ct);
             if (answer == ConsentAnswer.Deny)
             {
-                host.RecordEnvironment(false, program, terms, null);
-                return new(false, Message: "Not approved.");
+                if (!auto.Handled)
+                    host.RecordEnvironment(false, program, terms, null);
+                return new(false, Message: auto.Note ?? "Not approved.");
             }
             if (answer == ConsentAnswer.AllowForSession)
                 devcontainerTickets.Allow(ticket, accesses, scope: "env");
@@ -577,11 +636,15 @@ public partial class App : Application
         var access = EnvironmentVariableAccess.For(snapshot.Environment, git.Variable, devcontainer.Folder, endpoint);
         if (!devcontainerTickets.AllAllowed(ticket, [access], scope: "git"))
         {
-            var answer = await consent!.AskDevcontainerAsync(devcontainer.Folder, terms, ct, gitHost: git.Host);
+            var devCaller = SessionPrincipal.Resolve([], program);
+            var auto = await autoMode!.AdjudicateAsync(devCaller, "devcontainer-git", AutoRequestKind.Devcontainer,
+                CredentialDeliveryKind.RawValue, terms, devcontainer.Folder, default, sessionLocked, host, alerts?.Center, terms, ct: ct);
+            var answer = auto.Handled ? auto.Answer : await consent!.AskDevcontainerAsync(devcontainer.Folder, terms, ct, gitHost: git.Host);
             if (answer == ConsentAnswer.Deny)
             {
-                host.RecordEnvironment(false, program, terms, null);
-                return new(false, Message: "Not approved.");
+                if (!auto.Handled)
+                    host.RecordEnvironment(false, program, terms, null);
+                return new(false, Message: auto.Note ?? "Not approved.");
             }
             if (answer == ConsentAnswer.AllowForSession)
                 devcontainerTickets.Allow(ticket, [access], scope: "git");
@@ -618,20 +681,7 @@ public partial class App : Application
                 await Dispatcher.InvokeAsync(ShowHome);
                 return new(true);
             case ControlRequest.Consent:
-            {
-                var asker = TirCaller(caller);
-                if ((asker.Image ?? caller.Image) is { } target)
-                {
-                    var policy = await Guard.CheckAsync(target, caller.Image, ct);
-                    if (policy.Refusal is { } refused)
-                    {
-                        Host.RecordPolicyRefusal("consent", request.Title ?? "tir", asker.Image, caller.Image, refused);
-                        return new(true, refused, Approved: false);
-                    }
-                }
-                var approved = await consent!.AskPlaceholderAsync(request.Title ?? "tir", request.Lines ?? [], caller.Image, asker, ct);
-                return new(true, Approved: approved);
-            }
+                return await ConsentForAsync(request, caller, ct);
             case ControlRequest.Environment:
                 return await EnvironmentForAsync(request, caller, ct);
             case ControlRequest.ShellEnvironment:
@@ -641,14 +691,107 @@ public partial class App : Application
             case ControlRequest.Placeholder:
                 return await PlaceholderForAsync(request, caller, ct);
             case ControlRequest.Unlock:
-                var (ok, message) = await Dispatcher.InvokeAsync(() => UnlockAsync(PromptReason.ProgramAsked(TirCaller(caller).Image), interactive: false)).Task.Unwrap();
+                var (ok, message) = await Dispatcher.InvokeAsync(() =>
+                    UnlockAsync(PromptReason.ProgramAsked(TirCaller(caller).Image), interactive: false, background: request.Background == true)).Task.Unwrap();
                 return new(ok, message);
             case ControlRequest.Lock:
                 await Dispatcher.InvokeAsync(LockAsync).Task.Unwrap();
                 return new(true, Text.Get("Lock_Done"));
+            case ControlRequest.AutoStatus:
+            {
+                if (request.AskAgain && host!.Keys.Hello is { } openHello)
+                {
+                    autoMode!.Unlocked(openHello, forceReload: true);
+                    if (autoMode.KeepOnSessionLock && KeyringStore.Lease is { } openLease
+                        && openLease.HardCapAt - DateTimeOffset.UtcNow < TimeSpan.FromHours(12))
+                        _ = host.EnsureContinuousLeaseAsync();
+                }
+                var (headline, detail) = autoMode!.DescribeForCli();
+                return new(true, Message: detail, State: headline);
+            }
+            case ControlRequest.AutoPause:
+                autoMode!.SetPaused(request.AskAgain, request.Background == true);
+                return new(true, request.AskAgain ? "Auto-mode paused." : "Auto-mode resumed.");
             default:
                 return new(false, Text.Format("Control_Unknown", request.Op));
         }
+    }
+
+    /// <summary>
+    /// Approves (and, for <c>tir exec</c> and <c>tir grant</c>, signs with the held Hello key) a broker
+    /// operation. Policy edits (no <see cref="ControlRequest.Approvals"/>) always ask the human and never auto-approve.
+    /// </summary>
+    async Task<ControlReply> ConsentForAsync(ControlRequest request, PipeClient caller, CancellationToken ct)
+    {
+        var asker = TirCaller(caller);
+        var target = asker.Image ?? caller.Image ?? "";
+        var policy = target.Length > 0 ? await Guard.CheckAsync(target, caller.Image, ct) : default;
+        if (policy.Refusal is { } refused)
+        {
+            Host.RecordPolicyRefusal("consent", request.Title ?? "tir", asker.Image, caller.Image, refused);
+            return new(true, refused, Approved: false);
+        }
+
+        // Legacy or policy-change approval (e.g. tir service add/remove): never delegated to auto-mode.
+        if (request.Approvals is not { Count: > 0 } specs)
+        {
+            if (sessionLocked)
+                return new(true, Text.Get("AutoMode_LockedWhileAway"), Approved: false);
+            var manual = await consent!.AskPlaceholderAsync(request.Title ?? "tir", request.Lines ?? [], caller.Image, asker, ct, allowSession: false);
+            return new(true, Approved: manual != ConsentAnswer.Deny);
+        }
+
+        if (!host!.Keys.IsUnlocked)
+        {
+            var (unlocked, message) = await Dispatcher.InvokeAsync(() => UnlockAsync(PromptReason.ProgramAsked(asker.Image), interactive: false)).Task.Unwrap();
+            if (!unlocked)
+                return new(false, message, Approved: false);
+        }
+        if (host.Keys.Hello is not { } hello)
+            return new(false, Text.Get("Environment_Locked"), Approved: false);
+
+        var sessionCaller = ProcessTree.ResolveCaller(caller.ProcessId, asker.Image ?? caller.Image);
+        var delivery = specs.Any(s => s.Op == Approval.TokenOp) ? CredentialDeliveryKind.ScopedToken : CredentialDeliveryKind.Placeholder;
+        var targets = specs.Select(s => $"{s.Op}:{s.Service}:{s.Ceiling ?? "*"}").ToArray();
+        var kind = request.Command is { Count: > 0 } ? AutoRequestKind.Exec : AutoRequestKind.Grant;
+        var auto = await autoMode!.AdjudicateAsync(sessionCaller, "exec", kind, delivery, targets, request.Directory,
+            policy.Scope, sessionLocked, host, alerts?.Center, null, request.Command, specs[0].Purpose, ct);
+
+        ConsentAnswer answer;
+        string? note = auto.Note;
+        if (auto.Handled)
+        {
+            answer = auto.Answer;
+        }
+        else
+        {
+            answer = await consent!.AskPlaceholderAsync(request.Title ?? "tir", request.Lines ?? [], caller.Image, asker, ct,
+                allowSession: true, commandLine: request.Command);
+            if (answer == ConsentAnswer.AllowForSession)
+                autoMode.RememberHumanSession(sessionCaller, "exec", targets, request.Directory, policy.Scope);
+        }
+        if (answer == ConsentAnswer.Deny)
+            return new(true, note, Approved: false);
+
+        if (target.Length > 0 && (await Guard.CheckAsync(target, caller.Image, ct)).RefusalSince(policy) is { } postRefusal)
+        {
+            Host.RecordPolicyRefusal("consent", request.Title ?? "tir", asker.Image, caller.Image, postRefusal);
+            return new(true, postRefusal, Approved: false);
+        }
+        if (host.Keys.Hello != hello)
+            return new(false, Text.Get("Environment_Locked"), Approved: false);
+        if (KeyringStore.Lease is null)
+            return new(false, "No broker lease is open: unlock Tiresias first.", Approved: false);
+
+        var observed = sessionCaller.Program ?? asker.Image ?? caller.Image;
+        var signed = new List<SignedApproval>(specs.Count);
+        foreach (var spec in specs)
+        {
+            signed.Add(spec.Op == Approval.TokenOp
+                ? Approvals.Sign(hello, (lease, now) => new Approval(Approval.TokenOp, lease, spec.Service, null, 0, spec.Consumer, spec.Purpose, observed, now.ToUnixTimeSeconds(), Approval.ForToken(lease, spec.Service, spec.Consumer, spec.Purpose, now).Nonce))
+                : Approvals.Mint(hello, new AccessRequest(spec.Consumer, observed, spec.Service, spec.Ceiling, spec.Purpose, TimeSpan.FromSeconds(Math.Max(1, spec.DurationSeconds)))));
+        }
+        return new(true, note, Approved: true, SignedApprovals: signed);
     }
 
     /// <summary><c>tir run</c>: unlocks if needed, then hands the sealed variables over only if the user allows this program.</summary>
@@ -683,11 +826,29 @@ public partial class App : Application
             terms = [.. terms, Text.Format("Environment_DevcontainerTicket", DevcontainerWire.TicketVariable, devcontainer)];
         else if (variables.Count == 0)
             return new(true, Text.Get("Environment_NoneSealed"), Approved: true, Variables: new Dictionary<string, string>());
-        var approved = await consent!.AskEnvironmentAsync(program, request.Lines, terms, caller, asker, ct);
-        if (!approved)
+        var sessionCaller = ProcessTree.ResolveCaller(client.ProcessId, asker.Image ?? caller);
+        var allPlaceholders = devcontainer is null && variables.All(v => snapshot.Environment.PlaceholderFor(v.Name) is not null);
+        var auto = await autoMode!.AdjudicateAsync(sessionCaller, "run-env", AutoRequestKind.RunEnvironment,
+            allPlaceholders ? CredentialDeliveryKind.Placeholder : CredentialDeliveryKind.RawValue,
+            terms, request.Directory, policy.Scope, sessionLocked, host, alerts?.Center, terms, request.Lines, ct: ct);
+
+        ConsentAnswer answer;
+        string? decisionNote = auto.Note;
+        if (auto.Handled)
         {
-            host.RecordEnvironment(false, program, terms, asker.Image ?? caller, request.Lines);
-            return new(true, Approved: false);
+            answer = auto.Answer;
+        }
+        else
+        {
+            answer = await consent!.AskEnvironmentAsync(program, request.Lines, terms, caller, asker, ct);
+            if (answer == ConsentAnswer.AllowForSession)
+                autoMode.RememberHumanSession(sessionCaller, "run-env", terms, request.Directory, policy.Scope);
+        }
+        if (answer == ConsentAnswer.Deny)
+        {
+            if (!auto.Handled)
+                host.RecordEnvironment(false, program, terms, asker.Image ?? caller, request.Lines);
+            return new(true, decisionNote, Approved: false);
         }
         var postPolicy = await Guard.CheckAsync(target, caller, ct);
         if (postPolicy.RefusalSince(policy) is { } postRefusal)
@@ -785,9 +946,28 @@ public partial class App : Application
         if (answer == ShellAnswer.Ask)
         {
             var terms = fresh.Select(item => item.Describe()).ToArray();
-            var approved = await consent!.AskShellAsync(shell.Program, shell.ProcessId, directory, terms, ct);
+            var sessionCaller = ProcessTree.ResolveCaller(shell.ProcessId, shell.Program);
+            var allPlaceholders = fresh.All(item => sealedNow.PlaceholderFor(item.Name) is not null);
+            var auto = await autoMode!.AdjudicateAsync(sessionCaller, "shell-env", AutoRequestKind.ShellEnvironment,
+                allPlaceholders ? CredentialDeliveryKind.Placeholder : CredentialDeliveryKind.RawValue,
+                terms, directory, policy.Scope, sessionLocked, host, alerts?.Center, terms, ct: ct);
+
+            ConsentAnswer shellChoice;
+            if (auto.Handled)
+            {
+                shellChoice = auto.Answer;
+                if (auto.Note is not null && shellChoice == ConsentAnswer.Deny)
+                    note = auto.Note;
+            }
+            else
+            {
+                shellChoice = await consent!.AskShellAsync(shell.Program, shell.ProcessId, directory, terms, ct);
+                if (shellChoice == ConsentAnswer.AllowForSession)
+                    autoMode.RememberHumanSession(sessionCaller, "shell-env", terms, directory, policy.Scope);
+            }
+            var approved = shellChoice != ConsentAnswer.Deny;
             AppLog.Info($"terminal {System.IO.Path.GetFileName(shell.Program)} ({shell.ProcessId}): {(approved ? "allowed" : "denied")} {fresh.Count} environment variable(s)");
-            if (!approved)
+            if (!approved && !auto.Handled)
                 host.RecordEnvironment(false, "terminal", terms, shell.Program);
             snapshot.EnsureCurrent();
             if (host.Keys.Hello != hello)
@@ -801,7 +981,7 @@ public partial class App : Application
             else
             {
                 shells.Refuse(shell, policy.Scope);
-                note = Text.Get("Shell_Refused");
+                note ??= Text.Get("Shell_Refused");
             }
         }
         var withheld = fresh.Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -885,7 +1065,19 @@ public partial class App : Application
         }
 
         var (outcome, why) = await nugetAllowed.DecideAsync(program.Program, source, policy,
-            () => consent!.AskNuGetAsync(program.Program, program.ProcessId, source, ct),
+            async () =>
+            {
+                var sessionCaller = ProcessTree.ResolveCaller(program.ProcessId, program.Program);
+                var targetDesc = $"{source.Source} ({source.Variable})";
+                var auto = await autoMode!.AdjudicateAsync(sessionCaller, "nuget", AutoRequestKind.NuGet,
+                    CredentialDeliveryKind.RawValue, [targetDesc], null, policy.Scope, sessionLocked, host, alerts?.Center, [source.Variable], ct: ct);
+                if (auto.Handled)
+                    return auto.Answer;
+                var human = await consent!.AskNuGetAsync(program.Program, program.ProcessId, source, ct);
+                if (human == ConsentAnswer.AllowForSession)
+                    autoMode.RememberHumanSession(sessionCaller, "nuget", [targetDesc], null, policy.Scope);
+                return human;
+            },
             async () =>
             {
                 var current = await Guard.CheckAsync(program.Program, caller.Image, ct);
@@ -1014,6 +1206,7 @@ public partial class App : Application
             await host.DisposeAsync();
         if (alerts is not null)
             await alerts.DisposeAsync();
+        autoMode?.Dispose();
         consent?.Dispose();
         instance?.ReleaseMutex();
         instance?.Dispose();

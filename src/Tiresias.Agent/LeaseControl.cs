@@ -23,7 +23,8 @@ public static class LeaseControl
     /// Hello wrap) to it. <paramref name="hello"/> is the caller's open Hello wrapper, so an app that
     /// already holds one costs no second prompt.
     /// </summary>
-    public static async Task<UnlockResult> UnlockAsync(HelloKeyWrapper hello, IReadOnlyList<string>? slugs = null)
+    /// <param name="continuous">Request a 24-hour continuous background lease with no evening cutoff.</param>
+    public static async Task<UnlockResult> UnlockAsync(HelloKeyWrapper hello, IReadOnlyList<string>? slugs = null, bool continuous = false)
     {
         var (tenant, service) = BrokerService.RequireRecipient(KeyringStore.Tenant ?? throw new InvalidOperationException("Not enrolled with a broker."));
         var broker = new BrokerPin(tenant.Url, tenant.IdentityKey);
@@ -36,7 +37,7 @@ public static class LeaseControl
         using var client = BrokerClient.For(broker);
         if (await CheckTrustChainAsync(client, tenant, settings.DeviceId) is { } untrusted)
             return Failed($"{untrusted} Nothing was sealed.");
-        var begin = await client.PostAsync("/lease/begin");
+        var begin = await client.PostAsync("/lease/begin", continuous ? new { continuous = true } : null);
         if (!begin.Ok || begin.Body is not { } body)
             return Failed($"Lease not opened: {begin.Describe()}");
 

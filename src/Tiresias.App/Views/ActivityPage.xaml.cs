@@ -23,6 +23,9 @@ public partial class ActivityPage : UserControl
 
     void OnIncidents(object sender, RoutedEventArgs e) =>
         new ServiceIncidentsWindow { Owner = Window.GetWindow(this) }.ShowDialog();
+
+    async void OnAnalyzeAi(object sender, RoutedEventArgs e) =>
+        await AiAnalysisWindow.OpenAsync(Window.GetWindow(this), AiAnalysisScope.Anomalies);
 }
 
 public sealed record Choice<T>(string Label, T Value);

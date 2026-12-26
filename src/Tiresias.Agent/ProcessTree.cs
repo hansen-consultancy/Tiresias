@@ -52,6 +52,17 @@ public static partial class ProcessTree
         return chain;
     }
 
+    /// <summary>The process and the ones that started it, resolved to the requesting program and its long-lived session anchor.</summary>
+    public static AutoMode.SessionCaller ResolveCaller(int? process, string? fallbackImage = null)
+    {
+        if (!OperatingSystem.IsWindows() || process is not { } pid)
+            return AutoMode.SessionPrincipal.Resolve([], fallbackImage);
+        var chain = Ancestry(pid, levels: 12);
+        return chain.Count == 0
+            ? AutoMode.SessionPrincipal.Resolve([], fallbackImage)
+            : AutoMode.SessionPrincipal.Resolve([.. chain.Select(p => new AutoMode.ProcessNode(p.ProcessId, p.Started, p.Program))], fallbackImage);
+    }
+
     /// <summary>The most recently started running process with this image path, for a caller known only by its path.</summary>
     public static ShellIdentity? Newest(string image)
     {

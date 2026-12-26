@@ -12,6 +12,7 @@ public enum PromptPurpose
     Services,
     EnvironmentVariables,
     Alerts,
+    AutoMode,
     SealToken,
     Recovery,
     SetUp,
@@ -35,6 +36,7 @@ public sealed record PromptReason(PromptPurpose Purpose, string? Program = null)
     public static readonly PromptReason Services = new(PromptPurpose.Services);
     public static readonly PromptReason EnvironmentVariables = new(PromptPurpose.EnvironmentVariables);
     public static readonly PromptReason Alerts = new(PromptPurpose.Alerts);
+    public static readonly PromptReason AutoMode = new(PromptPurpose.AutoMode);
     public static readonly PromptReason SealToken = new(PromptPurpose.SealToken);
     public static readonly PromptReason Recovery = new(PromptPurpose.Recovery);
     public static readonly PromptReason SetUp = new(PromptPurpose.SetUp);
@@ -75,6 +77,7 @@ public static class PromptWhy
         PromptPurpose.Services => new("Prompt_Services"),
         PromptPurpose.EnvironmentVariables => new("Prompt_EnvironmentVariables"),
         PromptPurpose.Alerts => new("Prompt_Alerts"),
+        PromptPurpose.AutoMode => new("Prompt_AutoMode"),
         PromptPurpose.SealToken => new("Prompt_SealToken"),
         PromptPurpose.Recovery => new("Prompt_Recovery"),
         PromptPurpose.SetUp => new("Prompt_SetUp"),

@@ -37,12 +37,23 @@ static class CliUsage
         tir service list
         tir service remove <slug>
             Removes the service, keeps its secret.
-        tir unlock [--secrets a,b]
+        tir unlock [--secrets a,b] [--background]
         tir lock
         tir status
-        tir agent
+        tir agent [--background]
             When the Tiresias app runs, it is the agent: unlock and lock go through it, and grant and
-            exec ask for approval in its dialog. tir agent is for when the app isn't running.
+            exec ask for approval in its dialog (or auto-approve via Guardian). --background opens a
+            continuous 24-hour lease that stays active while the workstation screen is locked.
+        tir auto [status | test | analyze [surface|activity|findings|all] | pause [--lock-on-screen-lock] | resume]
+        tir auto set [--mode <off|session|guardian>] [--background <on|off>] [--raw-values <on|off>]
+                     [--surface-ai <on|off>] [--anomaly-ai <on|off>] [--redact-paths <on|off>]
+                     [--routing <primary-first|fast-first|fast-only>]
+                     [--primary-url <url>] [--primary-model <model>] [--primary-key | --primary-key-stdin] [--primary-timeout <sec>] [--clear-primary]
+                     [--fast-url <url>] [--fast-model <model>] [--fast-key | --fast-key-stdin] [--fast-timeout <sec>] [--clear-fast]
+            Autonomous mode and opt-in AI: keep Tiresias working while the PC is locked, remember
+            approvals across an AI agent or IDE process tree (no AI needed), and optionally connect any
+            OpenAI-compatible /v1/chat/completions endpoint (cloud, self-hosted cluster, or local) for
+            consent adjudication, installed-software review, and activity/findings anomaly detection.
         tir grant <service> --consumer <name> --purpose <text> --for <duration> [--ceiling <grant>]
         tir elevate <service> <grant> [--for 15m]
         tir exec <service>[,<service>...] --purpose <text> [--for 1h] [--ceiling <grant>] -- <command> [args...]

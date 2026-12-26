@@ -72,6 +72,23 @@ lease log, and leases logins into each database you allow and enrol; nothing els
 reachable. Older per-database installs keep working and are adopted when you set the server up
 again. [Details](docs/databases.md#sql-server-for-applications)
 
+## Autonomous mode & opt-in AI
+
+When you run long-lived AI coding agents, **About -> Autonomous mode & opt-in AI** (or `tir auto
+set`) keeps Tiresias working across `Win+L` with a 24-hour auto-renewing lease, signs `tir exec`
+and `tir grant` approvals from the unlocked app without extra Windows Hello prompts, and remembers
+approvals across an agent or IDE's child processes per workspace — **with no AI required**.
+
+If you opt in and connect any OpenAI-compatible `/v1/chat/completions` endpoint (a cloud API, a
+self-hosted cluster, or a local Ollama/llama.cpp server, plus an optional second fast/fallback
+endpoint), Tiresias can also adjudicate uncached commands (**AI Guardian**), review installed
+software, extensions, global tools and startup entries (**Installed -> Analyze with AI...** /
+`tir auto analyze surface`), and detect anomalies across local activity logs and open posture
+findings (**Activity / Home -> Detect anomalies (AI)** / `tir auto analyze activity`). Every AI
+feature is off by default, user profile paths are redacted (`%USERPROFILE%`) by default, secret
+values never enter a prompt, and elevation, vault policy and recovery changes always stay yours.
+Details: [docs/autonomous-mode.md](docs/autonomous-mode.md).
+
 ## Solo mode: no server needed
 
 `tir solo init` sets Tiresias up on one PC with no VPS. The broker runs inside the agent (the tray

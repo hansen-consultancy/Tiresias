@@ -61,6 +61,19 @@
         <TextBlock x:Name="AzSignOutNote" Style="{StaticResource CaptionText}" Margin="0,6,0,0" />
       </StackPanel>
     </Border>
+    <!-- Autonomous mode: keep working while the PC is locked, session-tree memory, and the LLM Guardian (GLM 5.3 + local model). -->
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <TextBlock Text="{l:S AutoMode_Heading}" Style="{StaticResource SubtitleText}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock x:Name="AutoModeText" Style="{StaticResource BodyText}" />
+        <TextBlock x:Name="AutoModeOutcome" Style="{StaticResource CaptionText}" AutomationProperties.LiveSetting="Polite" />
+        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+          <Button x:Name="AutoModeConfigure" Content="{l:S AutoMode_Configure}" Padding="12,6" Click="OnAutoModeConfigure" />
+          <Button x:Name="AutoModeTest" Content="{l:S AutoMode_Test}" Padding="12,6" Margin="8,0,0,0" Click="OnAutoModeTest" />
+          <Button x:Name="AutoModePause" Padding="12,6" Margin="8,0,0,0" Click="OnAutoModePause" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
     <!-- Out-of-band alerts (docs/alerts.md): adding a sink is a sealed save behind Windows Hello; muting and removing are not. -->
     <Border Style="{StaticResource Card}">
       <StackPanel>

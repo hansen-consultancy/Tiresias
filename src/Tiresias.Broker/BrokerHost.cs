@@ -99,9 +99,20 @@ public static class BrokerHost
         app.UseWhen(c => !PlaceholderRoutes.Any(r => c.Request.Path.StartsWithSegments(r, StringComparison.Ordinal)),
             b => b.UseMiddleware<DeviceSignatureMiddleware>());
 
-        app.MapPost("/lease/begin", (HttpContext context, BrokerState state) =>
+        app.MapPost("/lease/begin", async (HttpContext context, BrokerState state) =>
         {
-            var (offer, signature) = state.BeginLease((string)context.Items[DeviceSignatureMiddleware.DeviceItem]!);
+            var continuous = false;
+            if (context.Request.ContentLength is > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
+            {
+                using var buffer = new MemoryStream();
+                await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
+                if (buffer.Length > 0)
+                {
+                    var request = System.Text.Json.JsonSerializer.Deserialize<LeaseBeginRequest>(buffer.ToArray(), System.Text.Json.JsonSerializerOptions.Web);
+                    continuous = request?.Continuous == true;
+                }
+            }
+            var (offer, signature) = state.BeginLease((string)context.Items[DeviceSignatureMiddleware.DeviceItem]!, continuous);
             return Results.Ok(new LeaseBeginResponse(offer.LeaseId, Convert.ToBase64String(offer.LeaseKey),
                 offer.HardCapAt.ToUnixTimeSeconds(), Convert.ToBase64String(signature)));
         });
@@ -178,6 +189,8 @@ public static class BrokerHost
     static IResult Refused(Refusal refusal) =>
         Results.Json(new { refusal.Reason, refusal.ElevationNeeded, refusal.Problems }, statusCode: refusal.Status);
 }
+
+sealed record LeaseBeginRequest(bool Continuous = false);
 
 sealed record LeaseBeginResponse(string LeaseId, string LeaseKey, long HardCapAt, string Signature);
 

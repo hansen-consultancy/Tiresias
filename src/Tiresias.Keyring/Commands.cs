@@ -289,13 +289,14 @@ static class Commands
 
     public static async Task<int> UnlockAsync(CommandLine args)
     {
-        if (args.Option("--secrets") is null && await AppLink.SendAsync(ControlRequest.Unlock) is { } reply)
+        var background = args.Flag("--background");
+        if (args.Option("--secrets") is null && await AppLink.SendAsync(ControlRequest.Unlock, background ? true : null) is { } reply)
             return reply.Ok ? Done(reply.Message) : Fail($"The Tiresias app couldn't unlock: {reply.Message}");
         await ReachableBrokerAsync();
         var slugs = args.Option("--secrets")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         UnlockResult result;
         using (var hello = HelloKeyWrapper.Open(create: false))
-            result = await LeaseControl.UnlockAsync(hello, slugs);
+            result = await LeaseControl.UnlockAsync(hello, slugs, continuous: background);
         foreach (var note in result.Notes)
             Console.Error.WriteLine($"  {note}");
         if (!result.Ok)
@@ -305,7 +306,9 @@ static class Commands
         if (result.Rejected.Count > 0)
             Console.WriteLine($"  rejected: {string.Join(", ", result.Rejected)}");
         if (KeyringStore.Tenant is not { Solo: true })
-            Console.WriteLine("Run 'tir agent' to keep it alive and end it when you lock the workstation.");
+            Console.WriteLine(background
+                ? "Run 'tir agent --background' to keep it alive across workstation locks."
+                : "Run 'tir agent' to keep it alive and end it when you lock the workstation.");
         return 0;
     }
 
@@ -334,6 +337,8 @@ static class Commands
         Console.WriteLine($"App:      {app?.State ?? "not running (start Tiresias, or run tir agent)"}");
         if (app?.Build is { } build)
             Console.WriteLine($"          {build}, from {app.Folder}");
+        if (app is not null && await AppLink.TryAsync(new(ControlRequest.AutoStatus)) is { Ok: true, State: { } autoState })
+            Console.WriteLine($"Auto:     {autoState}");
         // Which tir answered: a stale one earlier on PATH shows up here.
         var tirVersion = typeof(Commands).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
         Console.WriteLine($"tir:      {tirVersion}, from {Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)}");
@@ -454,12 +459,28 @@ static class Commands
         var lines = Consent.Describe(request, service).ToArray();
         foreach (var line in lines)
             Console.WriteLine(line);
-        if (!await AppLink.ApproveAsync($"tir grant {serviceSlug}", lines))
+        var spec = new ControlApprovalSpec(Approval.MintOp, serviceSlug, request.Consumer, request.Purpose, request.Ceiling, (long)request.Duration.TotalSeconds);
+        var consent = await AppLink.ApproveAndSignAsync($"tir grant {serviceSlug}", lines, [spec], Directory.GetCurrentDirectory());
+        if (consent.HandledByApp)
+        {
+            if (!consent.Approved)
+                return Fail("Not approved.");
+        }
+        else if (!Terminal.Confirm("Approve?"))
+        {
             return Fail("Not approved.");
+        }
         using var client = BrokerClient.For(await ReachableBrokerAsync());
         SignedApproval approval;
-        using (var hello = HelloKeyWrapper.Open(create: false))
+        if (consent.SignedApprovals is [var signed])
+        {
+            approval = signed;
+        }
+        else
+        {
+            using var hello = HelloKeyWrapper.Open(create: false);
             approval = Approvals.Mint(hello, request);
+        }
         var minted = await client.PostAsync("/placeholder", approval);
         if (!minted.Ok || minted.Body is not { } body)
             return Fail($"Not minted: {minted.Describe()}");

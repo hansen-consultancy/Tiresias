@@ -72,9 +72,72 @@ public partial class AboutPage : UserControl
         Loaded += (_, _) =>
         {
             App.Current.Alerts.Changed += OnAlertsChanged;
+            App.Current.AutoMode.Changed += OnAutoModeChanged;
             ShowAlerts();
+            ShowAutoMode();
         };
-        Unloaded += (_, _) => App.Current.Alerts.Changed -= OnAlertsChanged;
+        Unloaded += (_, _) =>
+        {
+            App.Current.Alerts.Changed -= OnAlertsChanged;
+            App.Current.AutoMode.Changed -= OnAutoModeChanged;
+        };
+    }
+
+    void OnAutoModeChanged() => Dispatcher.BeginInvoke(ShowAutoMode);
+
+    void ShowAutoMode()
+    {
+        var auto = App.Current.AutoMode;
+        AutoModeText.Text = Text.Of(AutoModeCard.Describe(auto.Opened, auto.Config, AppAutoMode.Narrowing, auto.KeepOnSessionLock));
+        AutoModeTest.Visibility = auto.Config?.HasAnyEndpoint == true ? Visibility.Visible : Visibility.Collapsed;
+        var canPause = auto.Opened && auto.Config is { } cfg && (cfg.Mode != Tiresias.AutoMode.AutoModeLevel.Off || cfg.BackgroundOnLock);
+        AutoModePause.Visibility = canPause ? Visibility.Visible : Visibility.Collapsed;
+        AutoModePause.Content = Text.Get(auto.Paused ? "AutoMode_Resume" : "AutoMode_Pause");
+    }
+
+    async void OnAutoModeConfigure(object sender, RoutedEventArgs e)
+    {
+        if (!App.Current.Host.Keys.IsUnlocked && !(await App.Current.UnlockAsync(PromptReason.AutoMode, interactive: true)).Ok)
+            return;
+        var window = new AutoModeWindow { Owner = Window.GetWindow(this) };
+        if (window.ShowDialog() == true)
+        {
+            AutoModeOutcome.Text = Text.Get("AutoMode_Saved");
+            ShowAutoMode();
+        }
+    }
+
+    async void OnAutoModeTest(object sender, RoutedEventArgs e)
+    {
+        var config = App.Current.AutoMode.Config;
+        if (config is null || !config.HasAnyEndpoint)
+        {
+            AutoModeOutcome.Text = Text.Get("AutoMode_TestNone");
+            return;
+        }
+        AutoModeTest.IsEnabled = false;
+        AutoModeOutcome.Text = Text.Get("AutoMode_Testing");
+        try
+        {
+            var results = new List<string>();
+            foreach (var endpoint in new[] { config.Primary, config.Fast }.OfType<Tiresias.AutoMode.AutoModeEndpoint>())
+            {
+                var check = await App.Current.AutoMode.Judge.TestEndpointAsync(endpoint, CancellationToken.None);
+                results.Add(Text.Of(AutoModeCard.TestOutcome(check)));
+            }
+            AutoModeOutcome.Text = string.Join(Environment.NewLine, results);
+        }
+        finally
+        {
+            AutoModeTest.IsEnabled = true;
+        }
+    }
+
+    void OnAutoModePause(object sender, RoutedEventArgs e)
+    {
+        var auto = App.Current.AutoMode;
+        auto.SetPaused(!auto.Paused);
+        ShowAutoMode();
     }
 
     /// <summary>A sink as the card's row binds it.</summary>
