@@ -138,6 +138,36 @@ public static class BrokerService
         });
     }
 
+    /// <summary>
+    /// Updates the installed <c>Tiresias</c> broker service's binaries in place while keeping its
+    /// identity, trust chain, rollback high-water marks and audit log intact.
+    /// </summary>
+    public static void Update()
+    {
+        RequireElevated();
+        if (State() == BrokerServiceState.NotInstalled)
+            throw new InvalidOperationException("The Tiresias service isn't installed. Run tir solo service install first.");
+        var serviceConfig = BrokerServiceConfig.Read(File.ReadAllBytes(Path.Combine(StateFolder, BrokerServiceConfig.FileName)));
+        using var owner = WindowsIdentity.GetCurrent();
+        if (serviceConfig.OwnerSid is { } sid && sid != owner.User!.Value)
+            throw new InvalidOperationException("Update the service from the Windows account that installed it.");
+        if (IsInside(AppContext.BaseDirectory, BinaryFolder))
+            throw new InvalidOperationException("Run tir solo service update from your updated tir on PATH, not from Program Files\\Tiresias\\Broker.");
+
+        using (var service = new ServiceController(BrokerServiceLayout.Name))
+        {
+            if (service.Status != ServiceControllerStatus.Stopped)
+            {
+                if (service.Status != ServiceControllerStatus.StopPending)
+                    service.Stop();
+                service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+            }
+        }
+
+        AdminTierSetup.Retry(() => AdminTierSetup.CopyFiles(AppContext.BaseDirectory, BinaryFolder, requiredSignedBinary: "tir.exe"));
+        Run("sc.exe", ["start", BrokerServiceLayout.Name]);
+    }
+
     /// <summary>Stops and removes the service and its binaries, gives the trust chain back to the app, and pins the app's identity again. Keeps the state folder (its audit log).</summary>
     public static void Uninstall()
     {

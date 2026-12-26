@@ -58,6 +58,21 @@ public static class AutoModeRules
             _ => AutoEndpointProblem.NotAbsolute,
         };
 
+    /// <summary>
+    /// Resolves either a bare server URL (<c>http://127.0.0.1:11434</c>, <c>https://llm.example.com</c>),
+    /// an OpenAI-style base URL (<c>https://api.example.com/v1</c>, <c>https://api.example.com/api/paas/v4</c>),
+    /// or a full <c>.../chat/completions</c> URL to the concrete chat-completions endpoint, preserving query strings.
+    /// </summary>
+    public static Uri ResolveChatCompletionsUri(Uri url)
+    {
+        var path = url.AbsolutePath.TrimEnd('/');
+        if (path.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            return url;
+        var resolvedPath = path.Length == 0 ? "/v1/chat/completions" : $"{path}/chat/completions";
+        var builder = new UriBuilder(url) { Path = resolvedPath };
+        return builder.Uri;
+    }
+
     public static AutoEndpointProblem CheckModel(string model) =>
         !string.IsNullOrWhiteSpace(model) && model.Trim().Length <= 128 && !model.Any(char.IsControl)
             ? AutoEndpointProblem.None

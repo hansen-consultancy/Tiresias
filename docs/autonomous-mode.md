@@ -71,13 +71,13 @@ low-latency routine pre-screening or offline fallback.
 # No-AI unattended setup: stay unlocked across Win+L + process-tree session memory
 tir auto set --background on --mode session
 
-# Opt in to any OpenAI-compatible endpoint (cloud, hosted GLM 5.3 cluster, or local Ollama)
+# Opt in to any OpenAI-compatible endpoint (base URL or full /chat/completions URL both work)
 tir auto set --background on --mode guardian --surface-ai on --anomaly-ai on --redact-paths on `
-  --primary-url https://api.example.com/v1/chat/completions --primary-model glm-5.3 --primary-key
+  --primary-url https://api.example.com/v1 --primary-model glm-5.3 --primary-key
 
 # Optional: add a second fast/local endpoint for pre-screening or fallback
 tir auto set --routing fast-first `
-  --fast-url http://127.0.0.1:11434/v1/chat/completions --fast-model qwen3:8b
+  --fast-url http://127.0.0.1:11434 --fast-model qwen3:8b
 
 # Verify endpoints and run on-demand security reviews
 tir auto test

@@ -563,7 +563,7 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
                 new JsonObject { ["role"] = "user", ["content"] = userPrompt }),
         };
 
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint.Url)
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, AutoModeRules.ResolveChatCompletionsUri(endpoint.Url))
         {
             Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body.ToJsonString())),
         };

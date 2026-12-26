@@ -187,7 +187,7 @@ static class Commands
         return 0;
     }
 
-    /// <summary>Installs, removes or (for the service manager) runs the solo broker as a Windows service (docs/broker-service.md).</summary>
+    /// <summary>Installs, updates, removes or (for the service manager) runs the solo broker as a Windows service (docs/broker-service.md).</summary>
     public static async Task<int> SoloServiceAsync(CommandLine line)
     {
         switch (line.At(2))
@@ -195,6 +195,10 @@ static class Commands
             case "install":
                 await BrokerService.InstallAsync();
                 Console.WriteLine("The broker now runs as the Tiresias service. Start the Tiresias app again and unlock.");
+                return 0;
+            case "update":
+                BrokerService.Update();
+                Console.WriteLine("The Tiresias service is updated and running. Unlock again in the Tiresias app to open a new lease.");
                 return 0;
             case "uninstall":
                 BrokerService.Uninstall();
@@ -204,7 +208,7 @@ static class Commands
                 await BrokerService.RunAsync();
                 return 0;
             default:
-                throw new UsageException("tir solo service install | uninstall");
+                throw new UsageException("tir solo service install | update | uninstall");
         }
     }
 
@@ -345,7 +349,7 @@ static class Commands
 
         var remembered = KeyringStore.Lease;
         var (lease, ended) = await LeaseControl.CheckAsync();
-        Console.WriteLine(lease is not null ? $"Lease:    {lease.LeaseId}, open until {lease.HardCapAt.ToLocalTime():HH:mm}"
+        Console.WriteLine(lease is not null ? $"Lease:    {lease.LeaseId}, open until {LeaseControl.FormatUntil(lease.HardCapAt)}"
             : remembered is not null ? $"Lease:    {remembered.LeaseId} ended ({ended})"
             : "Lease:    none");
         return 0;

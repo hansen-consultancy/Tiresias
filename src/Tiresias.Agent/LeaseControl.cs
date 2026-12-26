@@ -57,10 +57,16 @@ public static class LeaseControl
         KeyringStore.Lease = lease;
         var rejected = Strings(result.GetProperty("rejected"));
         notes.AddRange(Rejections(rejected, result, vault));
-        return new(true, $"Lease {offer.LeaseId} open until {offer.HardCapAt.ToLocalTime():HH:mm}.",
+        return new(true, $"Lease {offer.LeaseId} open until {FormatUntil(offer.HardCapAt)}.",
             Strings(result.GetProperty("accepted")), rejected, notes);
 
         UnlockResult Failed(string message) => new(false, message, [], [], notes);
+    }
+
+    public static string FormatUntil(DateTimeOffset until)
+    {
+        var local = until.ToLocalTime();
+        return local.Date == DateTimeOffset.Now.Date ? $"{local:HH:mm}" : $"{local:ddd HH:mm}";
     }
 
     /// <summary>

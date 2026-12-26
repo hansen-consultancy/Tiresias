@@ -76,6 +76,9 @@ B can't be hardened: a process can't keep its memory from another process of the
   on the vault folder, creates and starts the service (`sc.exe`, start `auto`), and re-pins the
   Keyring to the identity the service creates on first start, which it writes as `identity.pub`
   in its state folder.
+- `tir solo service update` (elevated): stops the service, copies the updated signed binaries into
+  `%ProgramFiles%\Tiresias\Broker`, and starts the service again while keeping its identity, trust
+  chain, rollback high-water marks and audit log in place.
 - `tir solo service run`: what the service manager starts. Reads `service.json`, hosts
   `BrokerHost` with `UseWindowsService`, reloads the vault when it changes (as the app does) and
   persists the marks (`Broker:HighWaterPath`).
