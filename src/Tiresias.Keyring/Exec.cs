@@ -43,16 +43,37 @@ static class Exec
                 lines.Add($"  {service.Slug}: a temporary SQL login ({login.Name}) in {ExecPlan.EnvName(service.Slug)}_CONNECTION_STRING, dropped when the lease ends");
         foreach (var line in lines)
             Console.Error.WriteLine(line);
-        if (!await AppLink.ApproveAsync($"tir exec {Path.GetFileName(args.Rest[0])}", lines))
+        var specs = services.Select(service => ExecPlan.IsGitHubApp(service)
+            ? new ControlApprovalSpec(Approval.TokenOp, service.Slug, consumer, purpose)
+            : new ControlApprovalSpec(Approval.MintOp, service.Slug, consumer, purpose, ceiling, (long)duration.TotalSeconds)).ToArray();
+        var consent = await AppLink.ApproveAndSignAsync($"tir exec {Path.GetFileName(args.Rest[0])}", lines, specs,
+            Directory.GetCurrentDirectory(), args.Rest);
+        if (consent.HandledByApp)
+        {
+            if (!consent.Approved)
+                return Fail("Not approved.");
+        }
+        else if (!Terminal.Confirm("Approve?"))
+        {
             return Fail("Not approved.");
+        }
+
         using var client = BrokerClient.For(await Commands.ReachableBrokerAsync());
-        // One Hello prompt signs an approval per service, each exactly as shown above.
         var approvals = new Dictionary<Tiresias.Policy.Service, SignedApproval>();
-        using (var hello = HelloKeyWrapper.Open(create: false))
+        if (consent.SignedApprovals is { Count: var signedCount } && signedCount == services.Length)
+        {
+            for (var i = 0; i < services.Length; i++)
+                approvals[services[i]] = consent.SignedApprovals[i];
+        }
+        else
+        {
+            // Standalone (app not running): one Hello prompt signs an approval per service.
+            using var hello = HelloKeyWrapper.Open(create: false);
             foreach (var service in services)
                 approvals[service] = ExecPlan.IsGitHubApp(service)
                     ? Approvals.Sign(hello, (lease, now) => Approval.ForToken(lease, service.Slug, consumer, purpose, now))
                     : Approvals.Mint(hello, requests.Single(r => r.Service == service).Request);
+        }
         var credentials = new List<ExecCredential>();
         var minted = new List<string>();
         try

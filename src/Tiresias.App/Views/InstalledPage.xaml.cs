@@ -30,6 +30,9 @@ public partial class InstalledPage : UserControl
 
     void OnOpenSettings(object sender, RoutedEventArgs e) => Desktop.Open("ms-settings:appsfeatures");
 
+    async void OnAnalyzeAi(object sender, RoutedEventArgs e) =>
+        await AiAnalysisWindow.OpenAsync(Window.GetWindow(this), AiAnalysisScope.Surface);
+
     void OnTrust(object sender, RoutedEventArgs e) => (DataContext as InstalledViewModel)?.ToggleTrust();
 
     async void OnUpdate(object sender, RoutedEventArgs e)

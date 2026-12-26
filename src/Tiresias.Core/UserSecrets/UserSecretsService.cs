@@ -95,11 +95,12 @@ public sealed class UserSecretsService : IDisposable
     }
 
     /// <param name="caller">Image path of the process on the pipe, or <c>null</c> when unknown.</param>
-    public async Task<AgentReply> HandleAsync(AgentRequest request, string? caller, CancellationToken ct)
+    /// <param name="callerPid">Process id on the pipe, when identified.</param>
+    public async Task<AgentReply> HandleAsync(AgentRequest request, string? caller, CancellationToken ct, int? callerPid = null)
     {
         try
         {
-            return await HandleCoreAsync(request, caller, ct);
+            return await HandleCoreAsync(request, caller, callerPid, ct);
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or FormatException or IOException or UnauthorizedAccessException or InvalidOperationException or ObjectDisposedException)
         {
@@ -108,10 +109,10 @@ public sealed class UserSecretsService : IDisposable
         }
     }
 
-    async Task<AgentReply> HandleCoreAsync(AgentRequest request, string? caller, CancellationToken ct)
+    async Task<AgentReply> HandleCoreAsync(AgentRequest request, string? caller, int? callerPid, CancellationToken ct)
     {
         if (request.Op == AgentRequest.LoadEnvironment)
-            return await HandleEnvironmentAsync(request with { UserSecretsId = EnvironmentFile.Id }, caller, ct);
+            return await HandleEnvironmentAsync(request with { UserSecretsId = EnvironmentFile.Id }, caller, callerPid, ct);
         if (UserSecretsPolicy.Validate(request, userSecretsRoot) is { } invalid)
         {
             Record(AuditKind.Deny, request, caller, invalid);
@@ -182,7 +183,7 @@ public sealed class UserSecretsService : IDisposable
             var entries = load.Keys.Where(key => !referenced.Contains(key))
                 .Select(key => added.Contains(key) ? $"{key} (plaintext edit)" : key)
                 .Concat(requested.Select(item => $"{item.Key} → {item.Reference}")).ToArray();
-            var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, entries), scope, policy.Scope, ct);
+            var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, entries, ProcessId: callerPid), scope, policy.Scope, ct);
             if (!ReferenceEquals(keys.Unlocked, wrapper))
                 return Refuse(UserSecretsPolicy.LockedMessage);
             if (await Recheck() is { } changed)
@@ -257,7 +258,7 @@ public sealed class UserSecretsService : IDisposable
     /// apps on this machine ask and get nothing. Each delivery needs fresh consent: the pipe identifies
     /// the host executable, which can run many apps, and the requesting program supplies the folder.
     /// </summary>
-    async Task<AgentReply> HandleEnvironmentAsync(AgentRequest request, string? caller, CancellationToken ct)
+    async Task<AgentReply> HandleEnvironmentAsync(AgentRequest request, string? caller, int? callerPid, CancellationToken ct)
     {
         if (!Path.IsPathFullyQualified(request.SecretsDirectory))
         {
@@ -284,7 +285,7 @@ public sealed class UserSecretsService : IDisposable
         if (wanted.Count == 0)
             return none;
         var terms = wanted.Select(v => new EnvironmentVariableAccess(v.Variable.Name, v.Folder).Describe()).ToArray();
-        var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, terms, request.SecretsDirectory), "", policy.Scope, ct);
+        var (answer, why) = await AskAsync(new(caller, request.UserSecretsId, terms, request.SecretsDirectory, callerPid), "", policy.Scope, ct);
         if (!ReferenceEquals(keys.Unlocked, wrapper))
             return Refuse(UserSecretsPolicy.LockedMessage);
         if ((await checkProgram(caller, ct)).RefusalSince(policy) is { } changed)

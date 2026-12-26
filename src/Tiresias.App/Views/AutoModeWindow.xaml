@@ -1,0 +1,148 @@
+<Window x:Class="Tiresias.App.Views.AutoModeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:Tiresias.App"
+        l:WindowFit.Size="Standard"
+        Title="{l:S AutoMode_WindowTitle}"
+        Icon="pack://application:,,,/Assets/tiresias.ico">
+  <Window.Resources>
+    <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+      <Setter Property="Margin" Value="0,4,0,0" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="Field" TargetType="StackPanel">
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+  </Window.Resources>
+  <Grid Margin="{StaticResource PagePadding}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <StackPanel Grid.Row="0">
+      <TextBlock Text="{l:S AutoMode_WindowTitle}" Style="{StaticResource TitleText}" AutomationProperties.HeadingLevel="Level1" />
+      <TextBlock Text="{l:S AutoMode_WindowIntro}" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0" Focusable="False">
+      <StackPanel MaxWidth="640" HorizontalAlignment="Left">
+        <StackPanel Style="{StaticResource Field}">
+          <CheckBox x:Name="BackgroundBox" Content="{l:S AutoMode_BackgroundBox}" />
+          <TextBlock Text="{l:S AutoMode_BackgroundHint}" Style="{StaticResource Hint}" Margin="28,0,0,0" />
+        </StackPanel>
+
+        <StackPanel Style="{StaticResource Field}">
+          <Label x:Name="ModeLabel" Content="{l:S AutoMode_ModeLabel}" Target="{Binding ElementName=ModeBox}" Padding="0,0,0,4" />
+          <ComboBox x:Name="ModeBox" HorizontalAlignment="Left" MinWidth="380" SelectionChanged="OnAiSelectionChanged"
+                    AutomationProperties.LabeledBy="{Binding ElementName=ModeLabel}">
+            <ComboBoxItem Content="{l:S AutoMode_ModeOff}" />
+            <ComboBoxItem Content="{l:S AutoMode_ModeSession}" />
+            <ComboBoxItem Content="{l:S AutoMode_ModeGuardian}" />
+          </ComboBox>
+        </StackPanel>
+
+        <StackPanel x:Name="RawValuesPanel" Style="{StaticResource Field}">
+          <CheckBox x:Name="RawValuesBox" Content="{l:S AutoMode_RawValuesBox}" />
+          <TextBlock Text="{l:S AutoMode_RawValuesHint}" Style="{StaticResource Hint}" Margin="28,0,0,0" />
+        </StackPanel>
+
+        <StackPanel Style="{StaticResource Field}">
+          <CheckBox x:Name="SurfaceAiBox" Content="{l:S AutoMode_SurfaceAiBox}" Checked="OnAiToggleChanged" Unchecked="OnAiToggleChanged" />
+          <TextBlock Text="{l:S AutoMode_SurfaceAiHint}" Style="{StaticResource Hint}" Margin="28,0,0,0" />
+        </StackPanel>
+
+        <StackPanel Style="{StaticResource Field}">
+          <CheckBox x:Name="AnomalyAiBox" Content="{l:S AutoMode_AnomalyAiBox}" Checked="OnAiToggleChanged" Unchecked="OnAiToggleChanged" />
+          <TextBlock Text="{l:S AutoMode_AnomalyAiHint}" Style="{StaticResource Hint}" Margin="28,0,0,0" />
+        </StackPanel>
+
+        <StackPanel x:Name="EndpointsPanel">
+          <StackPanel Style="{StaticResource Field}">
+            <CheckBox x:Name="RedactPathsBox" Content="{l:S AutoMode_RedactPathsBox}" />
+            <TextBlock Text="{l:S AutoMode_RedactPathsHint}" Style="{StaticResource Hint}" Margin="28,0,0,0" />
+          </StackPanel>
+
+          <StackPanel Style="{StaticResource Field}">
+            <Label x:Name="RoutingLabel" Content="{l:S AutoMode_RoutingLabel}" Target="{Binding ElementName=RoutingBox}" Padding="0,0,0,4" />
+            <ComboBox x:Name="RoutingBox" HorizontalAlignment="Left" MinWidth="380"
+                      AutomationProperties.LabeledBy="{Binding ElementName=RoutingLabel}">
+              <ComboBoxItem Content="{l:S AutoMode_RoutingClusterFirst}" />
+              <ComboBoxItem Content="{l:S AutoMode_RoutingLocalFirst}" />
+              <ComboBoxItem Content="{l:S AutoMode_RoutingLocalOnly}" />
+            </ComboBox>
+          </StackPanel>
+
+          <Border Style="{StaticResource Card}" Margin="0,4,0,12">
+            <StackPanel>
+              <TextBlock Text="{l:S AutoMode_ClusterHeading}" Style="{StaticResource SubtitleText}" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock Text="{l:S AutoMode_ClusterHint}" Style="{StaticResource Hint}" Margin="0,0,0,8" />
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="PrimaryUrlLabel" Content="{l:S AutoMode_EndpointUrl}" Target="{Binding ElementName=PrimaryUrlBox}" Padding="0,0,0,4" />
+                <TextBox x:Name="PrimaryUrlBox" AutomationProperties.LabeledBy="{Binding ElementName=PrimaryUrlLabel}" />
+              </StackPanel>
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="PrimaryModelLabel" Content="{l:S AutoMode_EndpointModel}" Target="{Binding ElementName=PrimaryModelBox}" Padding="0,0,0,4" />
+                <TextBox x:Name="PrimaryModelBox" MaxLength="128" AutomationProperties.LabeledBy="{Binding ElementName=PrimaryModelLabel}" />
+              </StackPanel>
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="PrimaryKeyLabel" Content="{l:S AutoMode_EndpointKey}" Target="{Binding ElementName=PrimaryKeyBox}" Padding="0,0,0,4" />
+                <PasswordBox x:Name="PrimaryKeyBox" AutomationProperties.LabeledBy="{Binding ElementName=PrimaryKeyLabel}" />
+                <TextBlock x:Name="PrimaryKeyHint" Text="{l:S AutoMode_EndpointKeyKept}" Style="{StaticResource Hint}" />
+                <CheckBox x:Name="ClearPrimaryKeyBox" Content="{l:S AutoMode_EndpointClearKey}" Margin="0,4,0,0" />
+              </StackPanel>
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="PrimaryTimeoutLabel" Content="{l:S AutoMode_EndpointTimeout}" Target="{Binding ElementName=PrimaryTimeoutBox}" Padding="0,0,0,4" />
+                <TextBox x:Name="PrimaryTimeoutBox" Width="100" HorizontalAlignment="Left" AutomationProperties.LabeledBy="{Binding ElementName=PrimaryTimeoutLabel}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+              <TextBlock Text="{l:S AutoMode_LocalHeading}" Style="{StaticResource SubtitleText}" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock Text="{l:S AutoMode_LocalHint}" Style="{StaticResource Hint}" Margin="0,0,0,8" />
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="FastUrlLabel" Content="{l:S AutoMode_EndpointUrl}" Target="{Binding ElementName=FastUrlBox}" Padding="0,0,0,4" />
+                <TextBox x:Name="FastUrlBox" AutomationProperties.LabeledBy="{Binding ElementName=FastUrlLabel}" />
+              </StackPanel>
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="FastModelLabel" Content="{l:S AutoMode_EndpointModel}" Target="{Binding ElementName=FastModelBox}" Padding="0,0,0,4" />
+                <TextBox x:Name="FastModelBox" MaxLength="128" AutomationProperties.LabeledBy="{Binding ElementName=FastModelLabel}" />
+              </StackPanel>
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="FastKeyLabel" Content="{l:S AutoMode_EndpointKey}" Target="{Binding ElementName=FastKeyBox}" Padding="0,0,0,4" />
+                <PasswordBox x:Name="FastKeyBox" AutomationProperties.LabeledBy="{Binding ElementName=FastKeyLabel}" />
+                <TextBlock x:Name="FastKeyHint" Text="{l:S AutoMode_EndpointKeyKept}" Style="{StaticResource Hint}" />
+                <CheckBox x:Name="ClearFastKeyBox" Content="{l:S AutoMode_EndpointClearKey}" Margin="0,4,0,0" />
+              </StackPanel>
+
+              <StackPanel Style="{StaticResource Field}">
+                <Label x:Name="FastTimeoutLabel" Content="{l:S AutoMode_EndpointTimeout}" Target="{Binding ElementName=FastTimeoutBox}" Padding="0,0,0,4" />
+                <TextBox x:Name="FastTimeoutBox" Width="100" HorizontalAlignment="Left" AutomationProperties.LabeledBy="{Binding ElementName=FastTimeoutLabel}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <TextBlock Grid.Row="2" x:Name="Message" Style="{StaticResource BodyText}" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+               Margin="0,12,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+
+    <StackPanel Grid.Row="3" Style="{StaticResource ButtonRow}">
+      <Button x:Name="SaveButton" Style="{DynamicResource AccentButtonStyle}" MinWidth="120" Padding="12,6" Content="{l:S AutoMode_Save}"
+              IsDefault="True" Click="OnSave" />
+      <Button Style="{StaticResource RowButton}" Content="{l:S Common_Cancel}" IsCancel="True" />
+    </StackPanel>
+  </Grid>
+</Window>

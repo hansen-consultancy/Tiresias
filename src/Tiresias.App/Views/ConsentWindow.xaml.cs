@@ -17,9 +17,9 @@ public sealed record ConsentView(string Heading, string? Program, string ListLab
 {
     public bool CanReportIncident { get; init; } = true;
 
-    public static ConsentView ForEnvironment(string program, IReadOnlyList<string>? commandLine, IReadOnlyList<string> terms, string? caller) =>
+    public static ConsentView ForEnvironment(string program, IReadOnlyList<string>? commandLine, IReadOnlyList<string> terms, string? caller, bool allowSession = false) =>
         new(Text.Format("Consent_Environment_Heading", program), caller, Text.Format("Consent_Environment_ListLabel", terms.Count),
-            terms, Text.Get("Consent_Environment_Note"), AllowSession: false,
+            terms, Text.Get("Consent_Environment_Note"), AllowSession: allowSession,
             // Keep argument boundaries and control characters visible in the command field.
             Command: commandLine is { Count: > 0 } ? string.Join(' ', commandLine.Select(arg => JsonSerializer.Serialize(arg))) : null);
 }

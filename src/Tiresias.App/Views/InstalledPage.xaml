@@ -217,6 +217,7 @@
       </Grid.ColumnDefinitions>
       <TextBlock Text="{Binding Summary}" Style="{StaticResource CaptionText}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Style="{StaticResource RowButton}" Content="{l:S Installed_AnalyzeAi}" Click="OnAnalyzeAi" Margin="0,0,8,0" />
         <Button Style="{StaticResource RowButton}" Content="{l:S Installed_Refresh}" Command="{Binding LoadCommand}" Margin="0,0,8,0" />
         <Button Style="{DynamicResource AccentButtonStyle}" Padding="12,4" Content="{l:S Installed_OpenSettings}" Click="OnOpenSettings" />
       </StackPanel>

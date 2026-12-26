@@ -44,6 +44,10 @@ design and issue. A PR that finishes, starts or adds an item edits this page in 
       forwarding, Docker engine, WSL and Hyper-V contents, and [devcontainers that ask](devcontainers.md)
       with git credentials and a published feature
 - [x] `tir ai`: instructions for AI coding agents ([guide](ai-agents.md))
+- [x] Autonomous mode & opt-in AI: background continuous leases across `Win+L`, app-signed
+      approvals with process-tree session memory (no AI required), plus opt-in OpenAI-compatible AI
+      for Consent Guardian, installed-software review, and activity/findings anomaly detection
+      ([design](autonomous-mode.md))
 - [x] Package managers' supply-chain safeguards: install scripts, minimum release age, signatures
       and checksums, judged per version ([design](supply-chain.md))
 - [x] Developer tools appear only on a developer's PC: detected signals and one override, no mode
