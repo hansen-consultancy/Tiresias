@@ -27,6 +27,8 @@ sealed class TrayController : IDisposable
     readonly MenuItem headline = new() { IsEnabled = false };
     readonly MenuItem mode = new() { IsEnabled = false };
     readonly MenuItem unlock = new() { Header = Text.Get("Tray_Unlock") };
+    readonly MenuItem unlockBackground = new() { Header = Text.Get("Tray_UnlockBackground") };
+    readonly MenuItem pauseAutoMode = new() { Visibility = Visibility.Collapsed };
     readonly MenuItem lockItem = new() { Header = Text.Get("Tray_Lock") };
     readonly MenuItem setup = new() { Header = Text.Get("Tray_FinishSetup") };
     readonly MenuItem update = new() { Visibility = Visibility.Collapsed };
@@ -41,6 +43,8 @@ sealed class TrayController : IDisposable
     {
         this.app = app;
         unlock.Click += async (_, _) => await app.UnlockAsync(PromptReason.Unlock, interactive: true);
+        unlockBackground.Click += async (_, _) => await app.UnlockAsync(PromptReason.Unlock, interactive: true, background: true);
+        pauseAutoMode.Click += (_, _) => app.AutoMode.SetPaused(!app.AutoMode.Paused);
         lockItem.Click += async (_, _) => await app.LockAsync();
         setup.Click += (_, _) => app.ShowWindow<FirstRunWindow>();
         status = Item("Tray_Status", () => app.ShowWindow<StatusWindow>());
@@ -65,7 +69,7 @@ sealed class TrayController : IDisposable
             icon.ContextMenu.Items.Add(build);
             icon.ContextMenu.Items.Add(new Separator());
         }
-        foreach (var item in new Control[] { headline, mode, unlock, lockItem, setup })
+        foreach (var item in new Control[] { headline, mode, unlock, unlockBackground, pauseAutoMode, lockItem, setup })
             icon.ContextMenu.Items.Add(item);
         icon.ContextMenu.Items.Add(new Separator());
         icon.ContextMenu.Items.Add(status);
@@ -112,6 +116,10 @@ sealed class TrayController : IDisposable
         mode.Header = view.Mode is null ? null : Text.Of(view.Mode);
         mode.Visibility = view.Mode is null ? Visibility.Collapsed : Visibility.Visible;
         unlock.Visibility = view.CanUnlock ? Visibility.Visible : Visibility.Collapsed;
+        unlockBackground.Visibility = view.CanUnlock ? Visibility.Visible : Visibility.Collapsed;
+        var hasAuto = app.AutoMode.Opened && ((app.AutoMode.Config?.Mode ?? Tiresias.AutoMode.AutoModeLevel.Off) != Tiresias.AutoMode.AutoModeLevel.Off);
+        pauseAutoMode.Header = Text.Get(app.AutoMode.Paused ? "Tray_ResumeAutoMode" : "Tray_PauseAutoMode");
+        pauseAutoMode.Visibility = view.CanLock && hasAuto ? Visibility.Visible : Visibility.Collapsed;
         lockItem.Visibility = view.CanLock ? Visibility.Visible : Visibility.Collapsed;
         setup.Visibility = view.OfferSetup ? Visibility.Visible : Visibility.Collapsed;
         ShowTooltip();

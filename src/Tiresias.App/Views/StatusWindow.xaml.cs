@@ -49,6 +49,9 @@ public partial class StatusWindow : Window
 
     void OnGuardChanged() => Dispatcher.BeginInvoke(model.ShowGuard);
 
+    async void OnAnalyzeAnomalies(object sender, RoutedEventArgs e) =>
+        await AiAnalysisWindow.OpenAsync(this, AiAnalysisScope.Anomalies);
+
     /// <summary>A decoy use is a new finding: run the checks again.</summary>
     void OnDecoyTouched(DecoyTouch _) => Dispatcher.BeginInvoke(model.Refresh);
 

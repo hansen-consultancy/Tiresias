@@ -1,0 +1,54 @@
+<Window x:Class="Tiresias.App.Views.AiAnalysisWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:Tiresias.App"
+        xmlns:v="clr-namespace:Tiresias.App.Views"
+        l:WindowFit.Size="Wide"
+        Icon="pack://application:,,,/Assets/tiresias.ico">
+  <Grid Margin="{StaticResource PagePadding}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <StackPanel Grid.Row="0">
+      <TextBlock x:Name="Heading" Style="{StaticResource TitleText}" AutomationProperties.HeadingLevel="Level1" />
+      <TextBlock x:Name="StatusText" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Border Grid.Row="1" x:Name="SignalsCard" Style="{StaticResource Card}" Margin="0,8,0,8" Visibility="Collapsed">
+      <StackPanel>
+        <TextBlock Text="{l:S AiAnalysis_SignalsHeading}" Style="{StaticResource SubtitleText}" Margin="0,0,0,4" />
+        <TextBlock x:Name="SignalsText" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="2" Margin="0,4,0,0">
+      <DataGrid x:Name="FindingsGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                GridLinesVisibility="None" CanUserAddRows="False" SelectionMode="Single"
+                AutomationProperties.Name="{l:S AiAnalysis_ListName}">
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="{l:S AiAnalysis_ColSeverity}" Binding="{Binding Severity}" Width="110" />
+          <DataGridTextColumn Header="{l:S AiAnalysis_ColCategory}" Binding="{Binding Category}" Width="110" />
+          <DataGridTextColumn Header="{l:S AiAnalysis_ColSubject}" Binding="{Binding Subject}" Width="190" />
+          <DataGridTextColumn Header="{l:S AiAnalysis_ColTitle}" Binding="{Binding Title}" Width="*" />
+        </DataGrid.Columns>
+      </DataGrid>
+      <TextBlock x:Name="EmptyText" Style="{StaticResource BodyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 TextAlignment="Center" MaxWidth="460" Visibility="Collapsed" TextWrapping="Wrap" />
+    </Grid>
+
+    <v:DetailsPanel Grid.Row="3" Fields="{Binding SelectedItem.Details, ElementName=FindingsGrid}" />
+
+    <StackPanel Grid.Row="4" Style="{StaticResource ButtonRow}">
+      <Button x:Name="OptInButton" Style="{DynamicResource AccentButtonStyle}" Padding="12,6" Content="{l:S AutoMode_Configure}"
+              Visibility="Collapsed" Click="OnConfigure" />
+      <Button x:Name="RunButton" Style="{StaticResource RowButton}" Content="{l:S AiAnalysis_RunAgain}" Click="OnRunAgain" />
+      <Button x:Name="CopyButton" Style="{StaticResource RowButton}" Content="{l:S AiAnalysis_Copy}" Click="OnCopy" />
+      <Button Style="{StaticResource RowButton}" Content="{l:S Common_Cancel}" IsCancel="True" />
+    </StackPanel>
+  </Grid>
+</Window>

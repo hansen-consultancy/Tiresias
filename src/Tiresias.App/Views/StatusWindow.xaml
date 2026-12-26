@@ -450,9 +450,14 @@
           <Hyperlink Command="{Binding ToggleDismissedCommand}"><Run Text="{Binding DismissedHeader, Mode=OneWay}" /></Hyperlink>
         </TextBlock>
       </StackPanel>
-      <TextBlock Grid.Column="1">
-        <Hyperlink Command="{Binding RunCommand}"><Run Text="{l:S Status_RunAgain}" /></Hyperlink>
-      </TextBlock>
+      <StackPanel Grid.Column="1" Orientation="Horizontal">
+        <TextBlock Margin="0,0,20,0">
+          <Hyperlink Click="OnAnalyzeAnomalies"><Run Text="{l:S Status_AnalyzeAi}" /></Hyperlink>
+        </TextBlock>
+        <TextBlock>
+          <Hyperlink Command="{Binding RunCommand}"><Run Text="{l:S Status_RunAgain}" /></Hyperlink>
+        </TextBlock>
+      </StackPanel>
     </Grid>
   </Grid>
   </Grid>

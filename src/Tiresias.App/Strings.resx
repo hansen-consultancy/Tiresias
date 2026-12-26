@@ -3684,4 +3684,289 @@ Close them, then choose the update in the tray menu again.</value>
   <data name="Services_Ssms_NoteShared" xml:space="preserve">
     <value>Locking ends the login and disconnects SSMS.</value>
   </data>
+  <data name="Prompt_AutoMode" xml:space="preserve">
+    <value>Unlock Tiresias to configure autonomous mode</value>
+  </data>
+  <data name="Tray_UnlockBackground" xml:space="preserve">
+    <value>Unlock (keep running while PC locked)</value>
+  </data>
+  <data name="Tray_PauseAutoMode" xml:space="preserve">
+    <value>Pause auto-mode</value>
+  </data>
+  <data name="Tray_ResumeAutoMode" xml:space="preserve">
+    <value>Resume auto-mode</value>
+  </data>
+  <data name="Tray_ModeSoloBackgroundAuto" xml:space="preserve">
+    <value>Solo · Background · Auto</value>
+  </data>
+  <data name="Tray_ModeSoloBackground" xml:space="preserve">
+    <value>Solo · Background</value>
+  </data>
+  <data name="Tray_ModeSoloAuto" xml:space="preserve">
+    <value>Solo · Auto</value>
+  </data>
+  <data name="Tray_ModeBackgroundAuto" xml:space="preserve">
+    <value>Background · Auto</value>
+  </data>
+  <data name="Tray_ModeBackground" xml:space="preserve">
+    <value>Background (active while locked)</value>
+  </data>
+  <data name="Tray_ModeAuto" xml:space="preserve">
+    <value>Autonomous mode</value>
+  </data>
+  <data name="AutoMode_Heading" xml:space="preserve">
+    <value>Autonomous mode &amp; opt-in AI</value>
+  </data>
+  <data name="AutoMode_Locked" xml:space="preserve">
+    <value>Unlock Tiresias to view or edit autonomous mode and opt-in AI settings.</value>
+  </data>
+  <data name="AutoMode_None" xml:space="preserve">
+    <value>Off by default: nothing is sent to any AI endpoint, and Tiresias locks when Windows locks. You can enable background leases and session-tree memory without AI, or opt in to any OpenAI-compatible endpoint.</value>
+  </data>
+  <data name="AutoMode_PausedSummary" xml:space="preserve">
+    <value>Paused: automatic approvals are suspended until you resume them.</value>
+  </data>
+  <data name="AutoMode_SummaryGuardianBackground" xml:space="preserve">
+    <value>AI Guardian active ({0}) · keeps working while this PC is locked (24-hour auto-renewing lease).</value>
+  </data>
+  <data name="AutoMode_SummaryGuardian" xml:space="preserve">
+    <value>AI Guardian active ({0}) · locks when Windows locks.</value>
+  </data>
+  <data name="AutoMode_SummarySessionBackgroundAi" xml:space="preserve">
+    <value>Session-tree memory + on-demand AI analyst ({0}) · keeps working while this PC is locked.</value>
+  </data>
+  <data name="AutoMode_SummarySessionBackground" xml:space="preserve">
+    <value>Session-tree memory active (no AI) · keeps working while this PC is locked (24-hour auto-renewing lease).</value>
+  </data>
+  <data name="AutoMode_SummarySessionAi" xml:space="preserve">
+    <value>Session-tree memory + on-demand AI analyst ({0}) · locks when Windows locks.</value>
+  </data>
+  <data name="AutoMode_SummarySession" xml:space="preserve">
+    <value>Session-tree memory active (no AI) · locks when Windows locks.</value>
+  </data>
+  <data name="AutoMode_SummaryBackgroundAi" xml:space="preserve">
+    <value>Background lease + on-demand AI analyst ({0}) · asks for new approvals while at the screen.</value>
+  </data>
+  <data name="AutoMode_SummaryBackgroundOnly" xml:space="preserve">
+    <value>Background lease active (no AI; keeps working while this PC is locked, asks for new approvals at the screen).</value>
+  </data>
+  <data name="AutoMode_SummaryAnalystOnly" xml:space="preserve">
+    <value>On-demand AI security analyst opted in ({0}) · manual approvals, locks when Windows locks.</value>
+  </data>
+  <data name="AutoMode_Configure" xml:space="preserve">
+    <value>Configure...</value>
+  </data>
+  <data name="AutoMode_Test" xml:space="preserve">
+    <value>Test endpoints</value>
+  </data>
+  <data name="AutoMode_Testing" xml:space="preserve">
+    <value>Testing configured OpenAI-compatible endpoints...</value>
+  </data>
+  <data name="AutoMode_TestNone" xml:space="preserve">
+    <value>No OpenAI-compatible AI endpoints are configured yet.</value>
+  </data>
+  <data name="AutoMode_TestOk" xml:space="preserve">
+    <value>{0} ({1}): OK in {2} ms — {3}</value>
+  </data>
+  <data name="AutoMode_TestFailed" xml:space="preserve">
+    <value>{0} ({1}): failed — {2}</value>
+  </data>
+  <data name="AutoMode_Pause" xml:space="preserve">
+    <value>Pause</value>
+  </data>
+  <data name="AutoMode_Resume" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="AutoMode_Saved" xml:space="preserve">
+    <value>Saved sealed autonomous mode and AI settings.</value>
+  </data>
+  <data name="AutoMode_LockedWhileAway" xml:space="preserve">
+    <value>The Windows session is locked and autonomous mode did not pre-approve this request.</value>
+  </data>
+  <data name="AutoMode_NeedEndpoint" xml:space="preserve">
+    <value>Configure at least one OpenAI-compatible /v1/chat/completions endpoint when opting in to AI features.</value>
+  </data>
+  <data name="AutoMode_NeedLocalEndpoint" xml:space="preserve">
+    <value>Secondary/fast-only routing requires a secondary endpoint URL and model name.</value>
+  </data>
+  <data name="AutoMode_EndpointIncomplete" xml:space="preserve">
+    <value>Fill in both the endpoint URL and the model name for the {0} endpoint, or clear both to leave it unused.</value>
+  </data>
+  <data name="AutoMode_UrlUserInfo" xml:space="preserve">
+    <value>Put credentials for the {0} endpoint in the API key box, not inside the URL.</value>
+  </data>
+  <data name="AutoMode_UrlNotHttps" xml:space="preserve">
+    <value>The {0} endpoint must use https:// (or http://127.0.0.1 / localhost for a local server).</value>
+  </data>
+  <data name="AutoMode_BadModel" xml:space="preserve">
+    <value>Enter a valid model name for the {0} endpoint.</value>
+  </data>
+  <data name="AutoMode_BadTimeout" xml:space="preserve">
+    <value>The {0} timeout must be a whole number of seconds between {1} and {2}.</value>
+  </data>
+  <data name="AutoMode_BadToken" xml:space="preserve">
+    <value>The {0} API key must contain 1 to 256 visible ASCII characters.</value>
+  </data>
+  <data name="AutoMode_WindowTitle" xml:space="preserve">
+    <value>Autonomous mode &amp; opt-in AI</value>
+  </data>
+  <data name="AutoMode_WindowIntro" xml:space="preserve">
+    <value>Background leases and session-tree memory work with no AI at all. Optionally connect any OpenAI-compatible /v1/chat/completions endpoint (cloud API, private cluster such as GLM 5.3, or local Ollama/llama.cpp) for consent adjudication, installed-software review, and anomaly detection. Secret values are never sent.</value>
+  </data>
+  <data name="AutoMode_BackgroundBox" xml:space="preserve">
+    <value>Keep working while this PC is locked (Win+L)</value>
+  </data>
+  <data name="AutoMode_BackgroundHint" xml:space="preserve">
+    <value>Opens a 24-hour continuous lease with no 20:00 cutoff, renewed automatically until you click Lock or sign out of Windows.</value>
+  </data>
+  <data name="AutoMode_ModeLabel" xml:space="preserve">
+    <value>Consent approval mode</value>
+  </data>
+  <data name="AutoMode_ModeOff" xml:space="preserve">
+    <value>Off — ask me on every uncached request</value>
+  </data>
+  <data name="AutoMode_ModeSession" xml:space="preserve">
+    <value>Session memory (no AI) — approve once per agent or IDE process tree and workspace</value>
+  </data>
+  <data name="AutoMode_ModeGuardian" xml:space="preserve">
+    <value>AI Guardian (opt-in) — session memory + OpenAI-compatible judge for uncached commands</value>
+  </data>
+  <data name="AutoMode_RawValuesBox" xml:space="preserve">
+    <value>Allow AI Guardian to approve sealed environment values, NuGet and user secrets (not only placeholders)</value>
+  </data>
+  <data name="AutoMode_RawValuesHint" xml:space="preserve">
+    <value>Guardian refuses commands that print, dump or transmit environment variables over the network.</value>
+  </data>
+  <data name="AutoMode_SurfaceAiBox" xml:space="preserve">
+    <value>Opt in to AI security review of installed software, extensions, global tools and startup</value>
+  </data>
+  <data name="AutoMode_SurfaceAiHint" xml:space="preserve">
+    <value>Runs only on demand when you click Analyze with AI on Installed (or run tir auto analyze surface).</value>
+  </data>
+  <data name="AutoMode_AnomalyAiBox" xml:space="preserve">
+    <value>Opt in to AI anomaly detection on activity logs and open security findings</value>
+  </data>
+  <data name="AutoMode_AnomalyAiHint" xml:space="preserve">
+    <value>Runs only on demand when you click Detect anomalies on Activity or Home (or run tir auto analyze activity).</value>
+  </data>
+  <data name="AutoMode_RedactPathsBox" xml:space="preserve">
+    <value>Redact my Windows user profile path (%USERPROFILE%) before sending metadata to AI endpoints</value>
+  </data>
+  <data name="AutoMode_RedactPathsHint" xml:space="preserve">
+    <value>Recommended for cloud OpenAI-compatible providers so your Windows account name never leaves this PC.</value>
+  </data>
+  <data name="AutoMode_RoutingLabel" xml:space="preserve">
+    <value>Endpoint routing (when two endpoints are configured)</value>
+  </data>
+  <data name="AutoMode_RoutingClusterFirst" xml:space="preserve">
+    <value>Primary endpoint first, secondary/fast fallback when unreachable</value>
+  </data>
+  <data name="AutoMode_RoutingLocalFirst" xml:space="preserve">
+    <value>Secondary/fast endpoint screens routine requests first, escalates complex commands to primary</value>
+  </data>
+  <data name="AutoMode_RoutingLocalOnly" xml:space="preserve">
+    <value>Secondary/fast endpoint only for consent screening</value>
+  </data>
+  <data name="AutoMode_ClusterHeading" xml:space="preserve">
+    <value>Primary OpenAI-compatible endpoint</value>
+  </data>
+  <data name="AutoMode_ClusterHint" xml:space="preserve">
+    <value>Any OpenAI-compatible /v1/chat/completions URL (OpenAI, OpenRouter, Azure OpenAI, self-hosted GLM 5.3 cluster, or local Ollama/llama.cpp).</value>
+  </data>
+  <data name="AutoMode_LocalHeading" xml:space="preserve">
+    <value>Secondary / fast endpoint (optional)</value>
+  </data>
+  <data name="AutoMode_LocalHint" xml:space="preserve">
+    <value>Optional second OpenAI-compatible endpoint (a fast local model or a smaller hosted model) for pre-screening or fallback. Leave blank if you only use one endpoint.</value>
+  </data>
+  <data name="AutoMode_EndpointUrl" xml:space="preserve">
+    <value>Chat completions URL</value>
+  </data>
+  <data name="AutoMode_EndpointModel" xml:space="preserve">
+    <value>Model name</value>
+  </data>
+  <data name="AutoMode_EndpointKey" xml:space="preserve">
+    <value>API key (optional, sealed with Windows Hello)</value>
+  </data>
+  <data name="AutoMode_EndpointKeyKept" xml:space="preserve">
+    <value>An API key is already sealed for this endpoint. Leave blank to keep it.</value>
+  </data>
+  <data name="AutoMode_EndpointClearKey" xml:space="preserve">
+    <value>Remove saved API key</value>
+  </data>
+  <data name="AutoMode_EndpointTimeout" xml:space="preserve">
+    <value>Timeout (seconds)</value>
+  </data>
+  <data name="AutoMode_Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="AutoMode_SaveFailed" xml:space="preserve">
+    <value>Could not save settings: {0}</value>
+  </data>
+  <data name="Installed_AnalyzeAi" xml:space="preserve">
+    <value>Analyze with AI...</value>
+  </data>
+  <data name="Activity_AnalyzeAi" xml:space="preserve">
+    <value>Detect anomalies (AI)...</value>
+  </data>
+  <data name="Status_AnalyzeAi" xml:space="preserve">
+    <value>Detect anomalies (AI)</value>
+  </data>
+  <data name="AiAnalysis_SurfaceTitle" xml:space="preserve">
+    <value>AI review: installed software &amp; attack surface</value>
+  </data>
+  <data name="AiAnalysis_AnomalyTitle" xml:space="preserve">
+    <value>AI review: activity &amp; findings anomalies</value>
+  </data>
+  <data name="AiAnalysis_OptInHeading" xml:space="preserve">
+    <value>Off by default — opt in to enable AI security analysis.</value>
+  </data>
+  <data name="AiAnalysis_OptInSurface" xml:space="preserve">
+    <value>Nothing has been sent anywhere. To review installed software, extensions, global tools and startup entries with an OpenAI-compatible AI endpoint, click Configure... and opt in.</value>
+  </data>
+  <data name="AiAnalysis_OptInAnomaly" xml:space="preserve">
+    <value>Nothing has been sent anywhere. To run anomaly detection over local activity logs and security findings with an OpenAI-compatible AI endpoint, click Configure... and opt in.</value>
+  </data>
+  <data name="AiAnalysis_Running" xml:space="preserve">
+    <value>Collecting local metadata (never secret values) and running AI security analysis...</value>
+  </data>
+  <data name="AiAnalysis_SummaryLine" xml:space="preserve">
+    <value>[{0}, {1} ms] {2}</value>
+  </data>
+  <data name="AiAnalysis_SignalsHeading" xml:space="preserve">
+    <value>Statistical signals across local history</value>
+  </data>
+  <data name="AiAnalysis_ListName" xml:space="preserve">
+    <value>AI security findings</value>
+  </data>
+  <data name="AiAnalysis_ColSeverity" xml:space="preserve">
+    <value>Severity</value>
+  </data>
+  <data name="AiAnalysis_ColCategory" xml:space="preserve">
+    <value>Category</value>
+  </data>
+  <data name="AiAnalysis_ColSubject" xml:space="preserve">
+    <value>Subject</value>
+  </data>
+  <data name="AiAnalysis_ColTitle" xml:space="preserve">
+    <value>Finding</value>
+  </data>
+  <data name="AiAnalysis_ColEvidence" xml:space="preserve">
+    <value>Evidence</value>
+  </data>
+  <data name="AiAnalysis_ColRecommendation" xml:space="preserve">
+    <value>Recommendation</value>
+  </data>
+  <data name="AiAnalysis_Clean" xml:space="preserve">
+    <value>No anomalies or high-risk items were flagged.</value>
+  </data>
+  <data name="AiAnalysis_Failed" xml:space="preserve">
+    <value>Analysis did not complete: {0}</value>
+  </data>
+  <data name="AiAnalysis_RunAgain" xml:space="preserve">
+    <value>Run again</value>
+  </data>
+  <data name="AiAnalysis_Copy" xml:space="preserve">
+    <value>Copy report</value>
+  </data>
 </root>

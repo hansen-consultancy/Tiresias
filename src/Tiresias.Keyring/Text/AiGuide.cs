@@ -62,12 +62,13 @@ static class AiGuide
           echo, and let them run it.
         - Don't look for credentials elsewhere: `.env` files, `secrets.json`, `NuGet.Config`, `.npmrc`,
           `~/.git-credentials`, user environment variables, a CLI's token cache.
-        - A request opens a consent dialog (and often Windows Hello) on the user's screen, and the
-          command waits for the answer. Say what you are about to run and why before you run it. A
-          "no" is final: don't retry it or work around it.
+        - A request is evaluated by the Tiresias app (auto-approved by session memory or Guardian when
+          autonomous mode is on, or shown in a consent dialog on the user's screen). Say what you are
+          about to run and why before you run it. Give clear, accurate `--purpose` descriptions so
+          Guardian or the user can verify intent. A "no" is final: don't retry it or work around it.
         - Setup is the user's: suggest `tir service add`, `tir env set`, `tir env protect`,
-          `tir secrets set`, `tir unlock`, but don't run them. Never run `tir agent`: it is a
-          long-running host the user starts in their own terminal.
+          `tir secrets set`, `tir unlock`, `tir auto set`, but don't run them. Never run `tir agent`:
+          it is a long-running host the user starts in their own terminal.
 
         ## Look first
 

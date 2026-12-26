@@ -10,8 +10,9 @@ namespace Tiresias.Keyring;
 /// </summary>
 static class AgentCommand
 {
-    public static async Task<int> RunAsync()
+    public static async Task<int> RunAsync(CommandLine? args = null)
     {
+        var background = args?.Flag("--background") == true;
         if (await ControlClient.TryAsync(new(ControlRequest.Ping)) is not null)
         {
             Console.Error.WriteLine("The Tiresias app is already running and is the agent for this session. Use its tray icon, or quit it first.");
@@ -19,7 +20,7 @@ static class AgentCommand
         }
 
         var prompt = new TerminalConsent();
-        await using var host = new AgentHost(prompt);
+        await using var host = new AgentHost(prompt) { KeepOnSessionLock = () => background };
         host.Log += Log;
         try
         {
@@ -31,8 +32,10 @@ static class AgentCommand
             return 1;
         }
 
-        await UnlockAsync(host);
-        Log("Agent running. Type u + Enter to unlock, l to lock, q to quit. Quitting leaves the lease open until it times out or you run tir lock.");
+        await UnlockAsync(host, background);
+        Log(background
+            ? "Agent running in background mode (stays unlocked across Win+L). Type u + Enter to unlock, l to lock, q to quit."
+            : "Agent running. Type u + Enter to unlock, l to lock, q to quit. Quitting leaves the lease open until it times out or you run tir lock.");
         while (Console.ReadLine() is { } line)
         {
             if (prompt.TryAnswer(line))
@@ -40,7 +43,7 @@ static class AgentCommand
             switch (line.Trim().ToLowerInvariant())
             {
                 case "u":
-                    await UnlockAsync(host);
+                    await UnlockAsync(host, background);
                     break;
                 case "l":
                     await host.LockAsync();
@@ -52,12 +55,12 @@ static class AgentCommand
         return 0;
     }
 
-    static async Task UnlockAsync(AgentHost host)
+    static async Task UnlockAsync(AgentHost host, bool background)
     {
         Log("Unlocking: confirm with Windows Hello.");
         try
         {
-            var result = await host.UnlockAsync();
+            var result = await host.UnlockAsync(continuous: background);
             Log(result is { Ok: false } ? $"User secrets unlocked, but the lease didn't open: {result.Message}" : "Unlocked.");
         }
         catch (Exception e) when (e is InvalidOperationException or HttpRequestException)

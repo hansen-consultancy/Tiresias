@@ -15,6 +15,16 @@ its section below.
   `--ceiling` names a wider grant. SSMS takes no password on its command line, so the password goes
   to the clipboard for 45 s, kept out of clipboard history and sync, and is cleared sooner when you
   lock or press Ctrl+C. Don't tick SSMS's **Remember password**.
+- **Autonomous mode and opt-in OpenAI-compatible AI.** Turn on **Keep working while this PC is
+  locked (Win+L)** (or run `tir unlock --background`) to open a 24-hour auto-renewing continuous
+  lease without the `20:00` cutoff, sign `tir exec` and `tir grant` approvals from the unlocked app
+  with no extra Windows Hello prompts, and remember session approvals across an AI agent or IDE's
+  child processes per workspace — with no AI required. Optionally opt in to any OpenAI-compatible
+  `/v1/chat/completions` endpoint (cloud, self-hosted cluster, or local Ollama/llama.cpp, with
+  `%USERPROFILE%` path redaction on by default and zero secret values ever sent) for **AI Guardian**
+  command adjudication, **Installed -> Analyze with AI...** (`tir auto analyze surface`), and
+  **Activity / Home -> Detect anomalies (AI)** (`tir auto analyze activity`).
+  [Autonomous mode & opt-in AI](docs/autonomous-mode.md)
 
 ## [0.8.1] - 2026-12-12
 

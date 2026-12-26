@@ -12,11 +12,24 @@ namespace Tiresias.Agent;
 public sealed class LeaseKeeper : IDisposable
 {
     static readonly TimeSpan HeartbeatPeriod = TimeSpan.FromMinutes(5);
+    static readonly TimeSpan RenewalLeadTime = TimeSpan.FromMinutes(30);
 
     readonly SemaphoreSlim gate = new(1, 1);
 
     /// <summary>One line per event worth telling the user about. Never carries a secret.</summary>
     public event Action<string>? Log;
+
+    /// <summary>
+    /// Whether background mode keeps Tiresias unlocked and its lease open across <c>Win+L</c>
+    /// (<see cref="SessionSwitchReason.SessionLock"/>) and sleep. Sign-off always ends the lease.
+    /// </summary>
+    public Func<bool>? KeepOnSessionLock { get; set; }
+
+    /// <summary>
+    /// Renews a background lease before its hard cap (or after waking from sleep) using the agent's
+    /// already-held Windows Hello wrapper, so unattended runs never hit a lease cliff.
+    /// </summary>
+    public Func<Task<bool>>? RenewLease { get; set; }
 
     /// <summary>
     /// The workstation locked, slept or logged off, or the broker says the lease is gone. Raised
@@ -29,13 +42,27 @@ public sealed class LeaseKeeper : IDisposable
     {
         SessionSwitchEventHandler onSwitch = (_, e) =>
         {
-            if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff)
+            if (e.Reason == SessionSwitchReason.SessionLogoff)
                 EndBeforeReturning(e.Reason.ToString());
+            else if (e.Reason == SessionSwitchReason.SessionLock)
+            {
+                if (KeepOnSessionLock?.Invoke() == true)
+                    Say("Workstation locked: background mode kept Tiresias unlocked and the lease open.");
+                else
+                    EndBeforeReturning(e.Reason.ToString());
+            }
         };
         PowerModeChangedEventHandler onPower = (_, e) =>
         {
             if (e.Mode == PowerModes.Suspend)
-                EndBeforeReturning("Suspend");
+            {
+                if (KeepOnSessionLock?.Invoke() != true)
+                    EndBeforeReturning("Suspend");
+            }
+            else if (e.Mode == PowerModes.Resume && KeepOnSessionLock?.Invoke() == true)
+            {
+                _ = Task.Run(HeartbeatAsync, CancellationToken.None);
+            }
         };
         SystemEvents.SessionSwitch += onSwitch;
         SystemEvents.PowerModeChanged += onPower;
@@ -64,12 +91,20 @@ public sealed class LeaseKeeper : IDisposable
         {
             if (KeyringStore.Lease is not { } lease || KeyringStore.Broker is not { } broker)
                 return;
+            if (KeepOnSessionLock?.Invoke() == true && RenewLease is { } renewSoon
+                && lease.HardCapAt - DateTimeOffset.UtcNow <= RenewalLeadTime)
+            {
+                if (await renewSoon())
+                    return;
+            }
             using var client = BrokerClient.For(broker);
             var response = await client.PostAsync("/lease/heartbeat", new { lease.LeaseId });
             if (response.Ok)
                 return;
             if (response.Status is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Conflict)
             {
+                if (KeepOnSessionLock?.Invoke() == true && RenewLease is { } renewEnded && await renewEnded())
+                    return;
                 KeyringStore.Lease = null;
                 Say($"Lease {lease.LeaseId} has ended ({response.Describe()}). Unlock again for a new one.");
                 Locked?.Invoke("lease ended");

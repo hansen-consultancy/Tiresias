@@ -1,12 +1,21 @@
 namespace Tiresias.Leases;
 
 /// <param name="MaxDuration">Longest a lease may run, whatever time it starts.</param>
-/// <param name="DailyCutoff">Local time a lease ends at regardless, e.g. 20:00, so a lease opened in the morning can't run into the night.</param>
+/// <param name="DailyCutoff">Local time a workday lease ends at regardless, e.g. 20:00, or <c>null</c> for a continuous background lease.</param>
 /// <param name="HeartbeatTimeout">The Keyring must check in at least this often, or the lease ends (laptop gone, asleep, unplugged from NetBird).</param>
-public sealed record LeaseTerms(TimeSpan MaxDuration, TimeOnly DailyCutoff, TimeSpan HeartbeatTimeout, TimeZoneInfo Zone)
+public sealed record LeaseTerms(TimeSpan MaxDuration, TimeOnly? DailyCutoff, TimeSpan HeartbeatTimeout, TimeZoneInfo Zone)
 {
+    public LeaseTerms(TimeSpan maxDuration, TimeOnly dailyCutoff, TimeSpan heartbeatTimeout, TimeZoneInfo zone)
+        : this(maxDuration, (TimeOnly?)dailyCutoff, heartbeatTimeout, zone)
+    {
+    }
+
     public static LeaseTerms Workday(TimeZoneInfo zone) =>
-        new(TimeSpan.FromHours(10), new TimeOnly(20, 0), TimeSpan.FromMinutes(15), zone);
+        new(TimeSpan.FromHours(10), (TimeOnly?)new TimeOnly(20, 0), TimeSpan.FromMinutes(15), zone);
+
+    /// <summary>A 24-hour background lease with no evening cutoff, renewed while the agent stays unlocked in background mode.</summary>
+    public static LeaseTerms Continuous(TimeZoneInfo zone) =>
+        new(TimeSpan.FromHours(24), (TimeOnly?)null, TimeSpan.FromMinutes(15), zone);
 }
 
 public enum LeaseEnd
@@ -48,20 +57,23 @@ public sealed class Lease
         new(id, now, HardCap(now, terms), terms.HeartbeatTimeout);
 
     /// <summary>
-    /// The earlier of <c>start + MaxDuration</c> and the first daily cutoff strictly after start, in
-    /// the configured zone (so DST shifts move the cutoff with the wall clock, as a person expects).
+    /// The earlier of <c>start + MaxDuration</c> and (when set) the first daily cutoff strictly after
+    /// start, in the configured zone (so DST shifts move the cutoff with the wall clock, as a person expects).
     /// </summary>
     public static DateTimeOffset HardCap(DateTimeOffset start, LeaseTerms terms)
     {
+        var byDuration = start + terms.MaxDuration;
+        if (terms.DailyCutoff is not { } dailyCutoff)
+            return byDuration;
+
         var local = TimeZoneInfo.ConvertTime(start, terms.Zone);
         var cutoffDate = DateOnly.FromDateTime(local.DateTime);
-        if (TimeOnly.FromDateTime(local.DateTime) >= terms.DailyCutoff)
+        if (TimeOnly.FromDateTime(local.DateTime) >= dailyCutoff)
             cutoffDate = cutoffDate.AddDays(1);
 
-        var cutoffLocal = cutoffDate.ToDateTime(terms.DailyCutoff, DateTimeKind.Unspecified);
+        var cutoffLocal = cutoffDate.ToDateTime(dailyCutoff, DateTimeKind.Unspecified);
         var cutoff = new DateTimeOffset(cutoffLocal, terms.Zone.GetUtcOffset(cutoffLocal));
 
-        var byDuration = start + terms.MaxDuration;
         return cutoff < byDuration ? cutoff : byDuration;
     }
 

@@ -36,6 +36,7 @@ public sealed class AgentHost : IAsyncDisposable
         UserSecrets.Log += Say;
         keeper.Log += Say;
         keeper.Locked += reason => Lock(reason);
+        keeper.RenewLease = RenewBackgroundLeaseAsync;
         solo.Log += Say;
         solo.SecretsUnleased = SealIntoLeaseAsync;
         solo.Audited += (record, at) => BrokerAudited?.Invoke(record, at);
@@ -107,6 +108,18 @@ public sealed class AgentHost : IAsyncDisposable
         activity.Append(new(AuditKind.Deny, Consumer: "incident", Service: asked, Process: process,
             Reason: $"This wasn't me: locked{(blocked ? ", program blocked" : "")}{(frozen ? ", frozen by the admin tier" : "")}; started by {(parents.Any() ? string.Join(" < ", parents) : "unknown")}"));
 
+    /// <summary>Records an auto-mode decision (session cache hit or Guardian verdict) in the activity log. Never a secret value.</summary>
+    public void RecordAutoMode(bool allowed, string consumer, string target, string? process, string tier, string reason) =>
+        activity.Append(new(allowed ? AuditKind.Allow : AuditKind.Deny, Consumer: consumer, Service: target, Process: process,
+            Reason: $"auto-mode [{tier}]: {reason}"));
+
+    /// <summary>Whether workstation lock (<c>Win+L</c>) and sleep leave Tiresias unlocked and renew continuous leases.</summary>
+    public Func<bool>? KeepOnSessionLock
+    {
+        get => keeper.KeepOnSessionLock;
+        set => keeper.KeepOnSessionLock = value;
+    }
+
     public UserSecretsService UserSecrets { get; }
 
     /// <summary>One line per event, for a log view or the terminal. Never a value.</summary>
@@ -153,7 +166,7 @@ public sealed class AgentHost : IAsyncDisposable
     /// <exception cref="IOException">Another agent (the app, or <c>tir agent</c>) already runs in this session.</exception>
     public async Task StartAsync()
     {
-        var server = new AgentPipeServer<AgentRequest, AgentReply, string?>(AgentWire.PipeName, HandleUserSecretsAsync, PipeCaller.Identify);
+        var server = new AgentPipeServer<AgentRequest, AgentReply, PipeClient>(AgentWire.PipeName, HandleUserSecretsAsync, PipeCaller.Client);
         server.ConnectionFailed += e => Say($"A user-secrets request failed: {e.Message}");
         var serving = server.RunAsync(stop.Token);
         if (serving.IsFaulted)
@@ -217,11 +230,11 @@ public sealed class AgentHost : IAsyncDisposable
     }
 
     /// <summary>Answers the request, then links its id to the asking program's project, off the pipe's path.</summary>
-    async Task<AgentReply> HandleUserSecretsAsync(AgentRequest request, string? caller, CancellationToken ct)
+    async Task<AgentReply> HandleUserSecretsAsync(AgentRequest request, PipeClient caller, CancellationToken ct)
     {
-        var reply = await UserSecrets.HandleAsync(request, caller, ct);
+        var reply = await UserSecrets.HandleAsync(request, caller.Image, ct, caller.ProcessId);
         if (request.Op == AgentRequest.LoadUserSecrets)
-            _ = Task.Run(() => ProjectIndexStore.LinkFromCaller(caller, request.UserSecretsId), CancellationToken.None);
+            _ = Task.Run(() => ProjectIndexStore.LinkFromCaller(caller.Image, request.UserSecretsId), CancellationToken.None);
         return reply;
     }
 
@@ -278,7 +291,8 @@ public sealed class AgentHost : IAsyncDisposable
     /// The Windows Hello prompt, then the broker lease when this device is enrolled. User secrets
     /// open from here on; the lease failing does not undo that, and the result says why.
     /// </summary>
-    public async Task<UnlockResult?> UnlockAsync()
+    /// <param name="continuous">Open a 24-hour continuous background lease instead of a workday lease.</param>
+    public async Task<UnlockResult?> UnlockAsync(bool continuous = false)
     {
         await Task.Run(() => UnlockActivity.Run(() => Keys.Unlock(), activity));
         StateChanged?.Invoke();
@@ -287,12 +301,49 @@ public sealed class AgentHost : IAsyncDisposable
         await StartSoloBrokerAsync();
         if (SoloBrokerProblem is { } problem)
             return new(false, problem, [], [], []);
-        var result = await LeaseControl.UnlockAsync(Keys.Hello!);
+        var useContinuous = continuous || KeepOnSessionLock?.Invoke() == true;
+        var result = await LeaseControl.UnlockAsync(Keys.Hello!, continuous: useContinuous);
         Say(result.Message);
         foreach (var note in result.Notes)
             Say(note);
         StateChanged?.Invoke();
         return result;
+    }
+
+    /// <summary>Upgrades or renews the open lease into a continuous 24-hour lease while already unlocked, with no prompt.</summary>
+    public async Task<bool> EnsureContinuousLeaseAsync()
+    {
+        if (Keys.Hello is not { } hello || KeyringStore.Broker is null)
+            return false;
+        return await RenewBackgroundLeaseCoreAsync(hello);
+    }
+
+    async Task<bool> RenewBackgroundLeaseAsync() =>
+        Keys.Hello is { } hello && KeyringStore.Broker is not null && await RenewBackgroundLeaseCoreAsync(hello);
+
+    async Task<bool> RenewBackgroundLeaseCoreAsync(HelloKeyWrapper hello)
+    {
+        try
+        {
+            await StartSoloBrokerAsync();
+            if (SoloBrokerProblem is not null)
+                return false;
+            var result = await LeaseControl.UnlockAsync(hello, continuous: true);
+            if (!result.Ok)
+            {
+                Say($"Background lease renewal refused: {result.Message}");
+                return false;
+            }
+            Say($"Background lease renewed: {result.Message}");
+            StateChanged?.Invoke();
+            return true;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or InvalidDataException
+            or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException)
+        {
+            Say($"Background lease renewal failed: {e.Message}");
+            return false;
+        }
     }
 
     /// <summary>

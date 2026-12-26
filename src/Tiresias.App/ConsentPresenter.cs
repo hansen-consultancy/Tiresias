@@ -39,25 +39,43 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
     /// </summary>
     public Action<AlertKind, Asker, IReadOnlyList<string>?>? Alert { get; set; }
 
+    /// <summary>Optional autonomous adjudicator (session-tree cache + Guardian) consulted before opening a dialog.</summary>
+    public Func<UserSecretsConsentRequest, CancellationToken, Task<AutoDecisionResult>>? AutoDecide { get; set; }
+
+    /// <summary>Records a human "Allow for this session" answer on user-secrets / .NET configuration into session-tree grants.</summary>
+    public Action<UserSecretsConsentRequest>? RememberSession { get; set; }
+
     /// <summary>Whether a consent dialog is on screen; an update never restarts the app under one.</summary>
     public bool Busy => one.CurrentCount == 0;
 
-    public Task<ConsentAnswer> AskAsync(UserSecretsConsentRequest request, CancellationToken ct) =>
-        ShowAsync(request.IsEnvironment
+    public async Task<ConsentAnswer> AskAsync(UserSecretsConsentRequest request, CancellationToken ct)
+    {
+        if (AutoDecide is { } decide)
+        {
+            var auto = await decide(request, ct);
+            if (auto.Handled)
+                return auto.Answer;
+        }
+        var view = request.IsEnvironment
             ? new ConsentView(
                 Heading(request.UserSecretsId, request.Executable),
                 request.Executable,
                 Text.Format("Consent_Environment_ListLabel", request.Keys.Count),
                 request.Keys,
                 Text.Format("Consent_Configuration_Note", request.Folder),
-                AllowSession: false)
+                AllowSession: true)
             : new ConsentView(
                 Heading(request.UserSecretsId, request.Executable),
                 request.Executable,
                 request.Keys.Count == 1 ? Text.Get("Consent_UserSecrets_KeysLabelOne") : Text.Format("Consent_UserSecrets_KeysLabel", request.Keys.Count),
                 request.Keys,
                 Text.Get("Consent_UserSecrets_Note"),
-                AllowSession: true), new(request.Executable, null), request.Keys, UserSecretsService.ConsentTimeout, ct);
+                AllowSession: true);
+        var answer = await ShowAsync(view, new(request.Executable, request.ProcessId), request.Keys, UserSecretsService.ConsentTimeout, ct);
+        if (answer == ConsentAnswer.AllowForSession)
+            RememberSession?.Invoke(request);
+        return answer;
+    }
 
     /// <summary>A .NET app asking for sealed variables, or for a user-secrets file by its id.</summary>
     static string Heading(string userSecretsId, string? executable) =>
@@ -71,6 +89,13 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
     {
         if (Unlock is not { } unlock)
             return false;
+        if (SessionLocked?.Invoke() == true)
+        {
+            var decision = Gate?.Invoke(executable) ?? GateDecision.Ask;
+            if (AlertTriggers.Consent(decision, sessionLocked: true) is { } alert)
+                Alert?.Invoke(alert, new(executable, null), null);
+            return false;
+        }
         var answer = await ShowAsync(new ConsentView(
             Heading(userSecretsId, executable),
             executable,
@@ -85,21 +110,21 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
 
     /// <summary><c>tir run</c> asking for the sealed environment variables for one program; <paramref name="commandLine"/> is the whole command, shown under the heading.</summary>
     /// <param name="asker">The program that ran <c>tir</c>, which "This wasn't me" blocks; <paramref name="caller"/> (<c>tir</c> itself) is what the dialog shows.</param>
-    public async Task<bool> AskEnvironmentAsync(string program, IReadOnlyList<string>? commandLine, IReadOnlyList<string> names, string? caller, Asker asker, CancellationToken ct)
+    public async Task<ConsentAnswer> AskEnvironmentAsync(string program, IReadOnlyList<string>? commandLine, IReadOnlyList<string> names, string? caller, Asker asker, CancellationToken ct)
     {
         try
         {
-            return await ShowAsync(ConsentView.ForEnvironment(program, commandLine, names, caller),
-                asker, names, UserSecretsService.ConsentTimeout, ct) != ConsentAnswer.Deny;
+            return await ShowAsync(ConsentView.ForEnvironment(program, commandLine, names, caller, allowSession: true),
+                asker, names, UserSecretsService.ConsentTimeout, ct);
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return ConsentAnswer.Deny;
         }
     }
 
     /// <summary>The terminal hook asking for the sealed variables for a shell session; <paramref name="shell"/> is its image path.</summary>
-    public async Task<bool> AskShellAsync(string shell, int processId, string directory, IReadOnlyList<string> names, CancellationToken ct)
+    public async Task<ConsentAnswer> AskShellAsync(string shell, int processId, string directory, IReadOnlyList<string> names, CancellationToken ct)
     {
         try
         {
@@ -109,11 +134,11 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
                 Text.Format("Consent_Shell_ListLabel", names.Count, directory),
                 names,
                 Text.Get("Consent_Shell_Note"),
-                AllowSession: false), new(shell, processId), names, UserSecretsService.ConsentTimeout, ct) != ConsentAnswer.Deny;
+                AllowSession: true), new(shell, processId), names, UserSecretsService.ConsentTimeout, ct);
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return ConsentAnswer.Deny;
         }
     }
 
@@ -181,9 +206,10 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
         }
     }
 
-    /// <summary>A placeholder or <c>tir exec</c> approval asked by <c>tir</c>; <c>tir</c> still asks for Windows Hello afterwards.</summary>
+    /// <summary>A placeholder or <c>tir exec</c> approval asked by <c>tir</c>; the unlocked app signs it when <paramref name="allowSession"/> is true.</summary>
     /// <param name="asker">The program that ran <c>tir</c>, which "This wasn't me" blocks; <paramref name="caller"/> (<c>tir</c> itself) is what the dialog shows.</param>
-    public async Task<bool> AskPlaceholderAsync(string title, IReadOnlyList<string> lines, string? caller, Asker asker, CancellationToken ct)
+    public async Task<ConsentAnswer> AskPlaceholderAsync(string title, IReadOnlyList<string> lines, string? caller, Asker asker, CancellationToken ct,
+        bool allowSession = false, IReadOnlyList<string>? commandLine = null)
     {
         try
         {
@@ -194,11 +220,13 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
                 lines,
                 Text.Get("Consent_Placeholder_Note"),
                 // The lines are tir's own text (a service, a command): no names an alert may carry.
-                AllowSession: false), asker, null, UserSecretsService.ConsentTimeout, ct) != ConsentAnswer.Deny;
+                AllowSession: allowSession,
+                Command: commandLine is { Count: > 0 } ? string.Join(' ', commandLine.Select(arg => System.Text.Json.JsonSerializer.Serialize(arg))) : null),
+                asker, null, UserSecretsService.ConsentTimeout, ct);
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return ConsentAnswer.Deny;
         }
     }
 
