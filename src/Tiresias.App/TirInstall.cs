@@ -72,7 +72,7 @@ static partial class TirInstall
             return;
         var staging = to + ".partial";
         if (Directory.Exists(staging))
-            Directory.Delete(staging, recursive: true);
+            RetryIo(() => Directory.Delete(staging, recursive: true));
         var source = Path.TrimEndingDirectorySeparator(from);
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
@@ -80,8 +80,26 @@ static partial class TirInstall
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target);
         }
-        Directory.Move(staging, to);
+        // Windows Defender or Search may hold a newly copied .exe/.dll briefly right after File.Copy finishes.
+        RetryIo(() => Directory.Move(staging, to));
         AppLog.Info($"copied tir {version} to {to}");
+    }
+
+    static void RetryIo(Action action)
+    {
+        ReadOnlySpan<int> delaysMs = [50, 150, 300, 600, 1200];
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (Exception e) when (i < delaysMs.Length && e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(delaysMs[i]);
+            }
+        }
     }
 
     /// <summary>

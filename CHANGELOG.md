@@ -15,6 +15,31 @@ its section below.
   `--ceiling` names a wider grant. SSMS takes no password on its command line, so the password goes
   to the clipboard for 45 s, kept out of clipboard history and sync, and is cleared sooner when you
   lock or press Ctrl+C. Don't tick SSMS's **Remember password**.
+- **`tir solo service update`** refreshes an installed `Tiresias` solo broker Windows service's
+  binaries in place as administrator, keeping its identity, trust chain, rollback marks and audit
+  log intact. [The solo broker as a Windows service](docs/broker-service.md)
+
+### Fixed
+
+- **OpenAI-compatible AI endpoints now accept base URLs as well as full `/chat/completions` URLs**,
+  and **Configure...** stays visible inside the AI analysis window so a mistyped endpoint, model or
+  key can be corrected right away. Entering `https://api.example.com/v1`,
+  `https://api.example.com/api/paas/v4` or `http://127.0.0.1:11434` resolves to its
+  `/chat/completions` path instead of failing with `HTTP 404`.
+- **Unlocking in background mode no longer shows a spurious `401` trust-chain refusal.** Opening
+  `automode.json` and renewing an existing lease previously raced with the unlock's own
+  `GET /trust/chain` request in the same second, tripping the broker's replay check.
+- **Updating the app no longer leaves `tir` on the previous version** when Windows briefly locks
+  the newly copied `tir\<version>.partial` folder during an antivirus scan, and `tenants.json` /
+  `lease.json` writes now replace atomically so running `tir` processes never block service
+  enrolment.
+- **24-hour background leases now show the day and auto-renewing state** (`Unlocked (auto-renewing ·
+  Sun 16:12)`) instead of only `HH:mm`, which looked like the current minute right after unlocking.
+
+## [0.9.0] - 2026-12-26
+
+### Added
+
 - **Autonomous mode and opt-in OpenAI-compatible AI.** Turn on **Keep working while this PC is
   locked (Win+L)** (or run `tir unlock --background`) to open a 24-hour auto-renewing continuous
   lease without the `20:00` cutoff, sign `tir exec` and `tir grant` approvals from the unlocked app
@@ -881,7 +906,8 @@ were published as 0.2.0 and are unchanged.
   - `Tiresias.Core` is the vault, the trust chain, grants, leases and the audit log.
   - `Tiresias.Protocol` holds the wire formats.
 
-[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.8.1...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.9.0...HEAD
+[0.9.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.8.1...app-v0.9.0
 [0.8.1]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.8.0...app-v0.8.1
 [0.8.0]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.1...app-v0.8.0
 [0.7.1]: https://github.com/hansen-consultancy/Tiresias/compare/app-v0.7.0...app-v0.7.1

@@ -125,6 +125,11 @@ public partial class App : Application
         host = new AgentHost(consent, guard.CheckAsync)
         {
             KeepOnSessionLock = () => autoMode.KeepOnSessionLock,
+            KeysUnlocked = hello =>
+            {
+                _ = Task.Run(() => alerts.Unlocked(hello));
+                autoMode.Unlocked(hello);
+            },
         };
         consent.Unlock = async program => (await UnlockAsync(PromptReason.ProgramAsked(program), interactive: true)).Ok;
         consent.Gate = guard.Decide;
@@ -202,19 +207,6 @@ public partial class App : Application
         tray = new TrayController(this);
         host.StateChanged += () =>
         {
-            // The first unlock opens alerts.json and automode.json; alerts keep working while locked, and background mode upgrades the lease.
-            if (host.Keys.Hello is { } hello)
-            {
-                _ = Task.Run(() => alerts.Unlocked(hello));
-                _ = Task.Run(async () =>
-                {
-                    var wasOpen = autoMode.Opened;
-                    autoMode.Unlocked(hello);
-                    if (!wasOpen && autoMode.KeepOnSessionLock && KeyringStore.Lease is { } openLease
-                        && openLease.HardCapAt - DateTimeOffset.UtcNow < TimeSpan.FromHours(12))
-                        await host.EnsureContinuousLeaseAsync();
-                });
-            }
             // Locked: every terminal and session grant asks again, as it would after a restart.
             if (!host.Keys.IsUnlocked)
             {

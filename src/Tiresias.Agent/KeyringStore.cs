@@ -131,26 +131,54 @@ public static class KeyringStore
         return key;
     }
 
-    static T? Read<T>(string path) where T : class
-    {
-        try
+    static T? Read<T>(string path) where T : class =>
+        RetryIo(() =>
         {
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json);
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-    }
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return JsonSerializer.Deserialize<T>(stream, Json);
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return null;
+            }
+        });
 
     static void Write<T>(string path, T? value) where T : class
     {
         if (value is null)
         {
-            File.Delete(path);
+            RetryIo(() => { File.Delete(path); return true; });
             return;
         }
         System.IO.Directory.CreateDirectory(Directory);
-        File.WriteAllText(path, JsonSerializer.Serialize(value, Json));
+        var temp = $"{path}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(value, Json));
+        try
+        {
+            RetryIo(() => { File.Move(temp, path, overwrite: true); return true; });
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                try { File.Delete(temp); } catch (IOException) { }
+        }
+    }
+
+    static T RetryIo<T>(Func<T> action)
+    {
+        ReadOnlySpan<int> delaysMs = [25, 75, 150, 300, 600];
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                return action();
+            }
+            catch (IOException) when (i < delaysMs.Length)
+            {
+                Thread.Sleep(delaysMs[i]);
+            }
+        }
     }
 }

@@ -67,13 +67,13 @@ public partial class AiAnalysisWindow : Window
             EmptyText.Text = Text.Get(scope == AiAnalysisScope.Surface ? "AiAnalysis_OptInSurface" : "AiAnalysis_OptInAnomaly");
             EmptyText.Visibility = Visibility.Visible;
             StatusText.Text = Text.Get("AiAnalysis_OptInHeading");
-            OptInButton.Visibility = Visibility.Visible;
+            OptInButton.IsEnabled = true;
             RunButton.IsEnabled = false;
             CopyButton.IsEnabled = false;
             return;
         }
 
-        OptInButton.Visibility = Visibility.Collapsed;
+        OptInButton.IsEnabled = false;
         RunButton.IsEnabled = false;
         CopyButton.IsEnabled = false;
         FindingsGrid.ItemsSource = null;
@@ -128,6 +128,7 @@ public partial class AiAnalysisWindow : Window
         finally
         {
             Closed -= cancelOnClose;
+            OptInButton.IsEnabled = true;
             RunButton.IsEnabled = true;
         }
     }

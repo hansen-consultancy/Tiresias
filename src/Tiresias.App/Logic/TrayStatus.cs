@@ -38,8 +38,11 @@ public static class TrayStatus
         if (!s.Enrolled)
             return new(new("Tray_UnlockedSecretsOnly"), mode, CanUnlock: false, CanLock: true, OfferSetup: false, new("Tooltip_Unlocked"));
         return s.LeaseUntil is { } until
-            ? new(new("Tray_UnlockedUntil", until.ToLocalTime()), mode, CanUnlock: false, CanLock: true, OfferSetup: false,
-                new("Tooltip_UnlockedUntil", until.ToLocalTime()))
+            ? s.Background
+                ? new(new("Tray_UnlockedContinuous", until.ToLocalTime()), mode, CanUnlock: false, CanLock: true, OfferSetup: false,
+                    new("Tooltip_UnlockedContinuous", until.ToLocalTime()))
+                : new(new("Tray_UnlockedUntil", until.ToLocalTime()), mode, CanUnlock: false, CanLock: true, OfferSetup: false,
+                    new("Tooltip_UnlockedUntil", until.ToLocalTime()))
             // Unlocked, but the lease didn't open or has ended: unlocking again retries it.
             : new(new("Tray_UnlockedNoLease"), mode, CanUnlock: true, CanLock: true, OfferSetup: false, new("Tooltip_UnlockedNoLease"));
     }
