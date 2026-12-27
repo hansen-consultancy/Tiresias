@@ -425,6 +425,40 @@ public class AutoModeTests
         Assert.That(noEndpoint?.Key, Is.EqualTo("AutoMode_NeedEndpoint"));
     }
 
+    [Test]
+    public async Task Base_urls_and_bare_hosts_resolve_to_chat_completions_without_404()
+    {
+        Assert.That(AutoModeRules.ResolveChatCompletionsUri(new Uri("http://127.0.0.1:11434")).ToString(),
+            Is.EqualTo("http://127.0.0.1:11434/v1/chat/completions"));
+        Assert.That(AutoModeRules.ResolveChatCompletionsUri(new Uri("https://api.example.com/v1")).ToString(),
+            Is.EqualTo("https://api.example.com/v1/chat/completions"));
+        Assert.That(AutoModeRules.ResolveChatCompletionsUri(new Uri("https://api.example.com/v1/")).ToString(),
+            Is.EqualTo("https://api.example.com/v1/chat/completions"));
+        Assert.That(AutoModeRules.ResolveChatCompletionsUri(new Uri("https://api.example.com/api/paas/v4")).ToString(),
+            Is.EqualTo("https://api.example.com/api/paas/v4/chat/completions"));
+        Assert.That(AutoModeRules.ResolveChatCompletionsUri(new Uri("https://api.example.com/v1/chat/completions")).ToString(),
+            Is.EqualTo("https://api.example.com/v1/chat/completions"));
+        Assert.That(AutoModeRules.ResolveChatCompletionsUri(new Uri("https://res.openai.azure.com/openai/deployments/gpt-4o?api-version=2024-10-21")).ToString(),
+            Is.EqualTo("https://res.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21"));
+
+        Uri? called = null;
+        var handler = new FakeChatHandler((req, _) =>
+        {
+            called = req.RequestUri;
+            return """{"choices":[{"message":{"content":"{\"decision\":\"allow_once\",\"risk\":\"low\",\"reason\":\"ok\"}"}}]}""";
+        });
+        using var judge = new HttpAutoModeJudge(handler, TimeProvider.System);
+        var check = await judge.TestEndpointAsync(
+            new AutoModeEndpoint("primary", new Uri("https://api.example.com/v1"), "glm-5.3", "sk-test"),
+            CancellationToken.None);
+        Assert.That(check.Ok, Is.True);
+        Assert.That(called?.ToString(), Is.EqualTo("https://api.example.com/v1/chat/completions"));
+
+        var backgroundTray = TrayStatus.Describe(new(SetUp: true, Unlocked: true, Enrolled: true, Solo: true,
+            LeaseUntil: new DateTimeOffset(2026, 12, 27, 15, 12, 0, TimeSpan.Zero), Background: true, AutoMode: AutoModeLevel.Guardian));
+        Assert.That(backgroundTray.Headline.Key, Is.EqualTo("Tray_UnlockedContinuous"));
+    }
+
     sealed class FakeChatHandler(Func<HttpRequestMessage, string, string> respond) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

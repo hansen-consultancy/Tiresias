@@ -23,6 +23,7 @@ public sealed class AgentHost : IAsyncDisposable
     readonly AuditLog activity;
     readonly List<Task> running = [];
     readonly SemaphoreSlim soloGate = new(1, 1);
+    readonly SemaphoreSlim leaseGate = new(1, 1);
     FileSystemWatcher? vaultWatcher;
     BrokerServiceState? soloService;
     Dictionary<string, int> vaultVersions = [];
@@ -119,6 +120,12 @@ public sealed class AgentHost : IAsyncDisposable
         get => keeper.KeepOnSessionLock;
         set => keeper.KeepOnSessionLock = value;
     }
+
+    /// <summary>
+    /// Invoked right after Windows Hello unlocks <see cref="Keys"/> and before the broker lease opens,
+    /// so sealed settings (<c>automode.json</c>, <c>alerts.json</c>) are loaded before deciding lease terms.
+    /// </summary>
+    public Action<HelloKeyWrapper>? KeysUnlocked { get; set; }
 
     public UserSecretsService UserSecrets { get; }
 
@@ -295,19 +302,31 @@ public sealed class AgentHost : IAsyncDisposable
     public async Task<UnlockResult?> UnlockAsync(bool continuous = false)
     {
         await Task.Run(() => UnlockActivity.Run(() => Keys.Unlock(), activity));
+        if (Keys.Hello is { } unlockedHello)
+            KeysUnlocked?.Invoke(unlockedHello);
         StateChanged?.Invoke();
         if (KeyringStore.Broker is null)
             return null;
-        await StartSoloBrokerAsync();
-        if (SoloBrokerProblem is { } problem)
-            return new(false, problem, [], [], []);
-        var useContinuous = continuous || KeepOnSessionLock?.Invoke() == true;
-        var result = await LeaseControl.UnlockAsync(Keys.Hello!, continuous: useContinuous);
-        Say(result.Message);
-        foreach (var note in result.Notes)
-            Say(note);
-        StateChanged?.Invoke();
-        return result;
+        await leaseGate.WaitAsync();
+        try
+        {
+            if (Keys.Hello is not { } hello)
+                return new(false, "Tiresias was locked while opening the lease.", [], [], []);
+            await StartSoloBrokerAsync();
+            if (SoloBrokerProblem is { } problem)
+                return new(false, problem, [], [], []);
+            var useContinuous = continuous || KeepOnSessionLock?.Invoke() == true;
+            var result = await LeaseControl.UnlockAsync(hello, continuous: useContinuous);
+            Say(result.Message);
+            foreach (var note in result.Notes)
+                Say(note);
+            StateChanged?.Invoke();
+            return result;
+        }
+        finally
+        {
+            leaseGate.Release();
+        }
     }
 
     /// <summary>Upgrades or renews the open lease into a continuous 24-hour lease while already unlocked, with no prompt.</summary>
@@ -323,8 +342,11 @@ public sealed class AgentHost : IAsyncDisposable
 
     async Task<bool> RenewBackgroundLeaseCoreAsync(HelloKeyWrapper hello)
     {
+        await leaseGate.WaitAsync();
         try
         {
+            if (Keys.Hello != hello)
+                return false;
             await StartSoloBrokerAsync();
             if (SoloBrokerProblem is not null)
                 return false;
@@ -343,6 +365,10 @@ public sealed class AgentHost : IAsyncDisposable
         {
             Say($"Background lease renewal failed: {e.Message}");
             return false;
+        }
+        finally
+        {
+            leaseGate.Release();
         }
     }
 
@@ -391,8 +417,11 @@ public sealed class AgentHost : IAsyncDisposable
     {
         if (Keys.Hello is not { } hello)
             return;
+        await leaseGate.WaitAsync();
         try
         {
+            if (Keys.Hello != hello)
+                return;
             if (await LeaseControl.SealIntoOpenLeaseAsync(hello, slugs) is { Length: > 0 } message)
                 Say(message);
         }
@@ -400,6 +429,10 @@ public sealed class AgentHost : IAsyncDisposable
             or InvalidOperationException or System.Security.Cryptography.CryptographicException)
         {
             Say($"Couldn't add {string.Join(", ", slugs)} to the lease ({e.Message}). Lock and unlock to use them.");
+        }
+        finally
+        {
+            leaseGate.Release();
         }
     }
 
@@ -409,6 +442,7 @@ public sealed class AgentHost : IAsyncDisposable
         Lock("locked by you");
         if (KeyringStore.Lease is null || KeyringStore.Broker is null)
             return;
+        await leaseGate.WaitAsync();
         try
         {
             if (await LeaseControl.LockAsync() is { } refused)
@@ -417,6 +451,10 @@ public sealed class AgentHost : IAsyncDisposable
         catch (HttpRequestException e)
         {
             Say($"Could not reach the broker to end the lease ({e.Message}); it ends when its heartbeat times out.");
+        }
+        finally
+        {
+            leaseGate.Release();
         }
         StateChanged?.Invoke();
     }
@@ -447,6 +485,7 @@ public sealed class AgentHost : IAsyncDisposable
         await solo.DisposeAsync();
         vaultWatcher?.Dispose();
         soloGate.Dispose();
+        leaseGate.Dispose();
         decoys.Dispose();
         Keys.Dispose();
         UserSecrets.Dispose();

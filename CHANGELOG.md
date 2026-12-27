@@ -8,6 +8,29 @@ its section below.
 
 ## [Unreleased]
 
+### Added
+
+- **`tir solo service update`** refreshes an installed `Tiresias` solo broker Windows service's
+  binaries in place as administrator, keeping its identity, trust chain, rollback marks and audit
+  log intact. [The solo broker as a Windows service](docs/broker-service.md)
+
+### Fixed
+
+- **OpenAI-compatible AI endpoints now accept base URLs as well as full `/chat/completions` URLs**,
+  and **Configure...** stays visible inside the AI analysis window so a mistyped endpoint, model or
+  key can be corrected right away. Entering `https://api.example.com/v1`,
+  `https://api.example.com/api/paas/v4` or `http://127.0.0.1:11434` resolves to its
+  `/chat/completions` path instead of failing with `HTTP 404`.
+- **Unlocking in background mode no longer shows a spurious `401` trust-chain refusal.** Opening
+  `automode.json` and renewing an existing lease previously raced with the unlock's own
+  `GET /trust/chain` request in the same second, tripping the broker's replay check.
+- **Updating the app no longer leaves `tir` on the previous version** when Windows briefly locks
+  the newly copied `tir\<version>.partial` folder during an antivirus scan, and `tenants.json` /
+  `lease.json` writes now replace atomically so running `tir` processes never block service
+  enrolment.
+- **24-hour background leases now show the day and auto-renewing state** (`Unlocked (auto-renewing ·
+  Sun 16:12)`) instead of only `HH:mm`, which looked like the current minute right after unlocking.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

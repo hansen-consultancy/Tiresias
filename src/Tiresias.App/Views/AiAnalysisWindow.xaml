@@ -44,8 +44,7 @@
     <v:DetailsPanel Grid.Row="3" Fields="{Binding SelectedItem.Details, ElementName=FindingsGrid}" />
 
     <StackPanel Grid.Row="4" Style="{StaticResource ButtonRow}">
-      <Button x:Name="OptInButton" Style="{DynamicResource AccentButtonStyle}" Padding="12,6" Content="{l:S AutoMode_Configure}"
-              Visibility="Collapsed" Click="OnConfigure" />
+      <Button x:Name="OptInButton" Style="{StaticResource RowButton}" Content="{l:S AutoMode_Configure}" Click="OnConfigure" />
       <Button x:Name="RunButton" Style="{StaticResource RowButton}" Content="{l:S AiAnalysis_RunAgain}" Click="OnRunAgain" />
       <Button x:Name="CopyButton" Style="{StaticResource RowButton}" Content="{l:S AiAnalysis_Copy}" Click="OnCopy" />
       <Button Style="{StaticResource RowButton}" Content="{l:S Common_Cancel}" IsCancel="True" />

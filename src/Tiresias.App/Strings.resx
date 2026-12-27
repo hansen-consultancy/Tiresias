@@ -684,6 +684,10 @@ Switch to this copy, {2}, from {3}? The other copy quits first, ending its lease
     <value>Unlocked until {0:t}</value>
     <comment>{0}: the time the lease ends</comment>
   </data>
+  <data name="Tray_UnlockedContinuous" xml:space="preserve">
+    <value>Unlocked (auto-renewing · {0:ddd} {0:t})</value>
+    <comment>{0}: the current 24-hour lease cap</comment>
+  </data>
   <data name="Tray_UnlockedNoLease" xml:space="preserve">
     <value>Unlocked, no lease: unlock again to retry</value>
   </data>
@@ -733,6 +737,10 @@ Switch to this copy, {2}, from {3}? The other copy quits first, ending its lease
   <data name="Tooltip_UnlockedUntil" xml:space="preserve">
     <value>unlocked until {0:t}</value>
     <comment>{0}: the time the lease ends</comment>
+  </data>
+  <data name="Tooltip_UnlockedContinuous" xml:space="preserve">
+    <value>unlocked (auto-renewing · {0:ddd} {0:t})</value>
+    <comment>{0}: the current 24-hour lease cap</comment>
   </data>
   <data name="Tooltip_UnlockedNoLease" xml:space="preserve">
     <value>unlocked, no lease</value>
@@ -3796,7 +3804,7 @@ Close them, then choose the update in the tray menu again.</value>
     <value>Primary OpenAI-compatible endpoint</value>
   </data>
   <data name="AutoMode_ClusterHint" xml:space="preserve">
-    <value>Any OpenAI-compatible /v1/chat/completions URL (OpenAI, OpenRouter, Azure OpenAI, self-hosted GLM 5.3 cluster, or local Ollama/llama.cpp).</value>
+    <value>Accepts either an OpenAI-compatible base URL (https://api.example.com/v1 or http://127.0.0.1:11434) or a full /chat/completions URL.</value>
   </data>
   <data name="AutoMode_LocalHeading" xml:space="preserve">
     <value>Secondary / fast endpoint (optional)</value>
@@ -3805,7 +3813,7 @@ Close them, then choose the update in the tray menu again.</value>
     <value>Optional second OpenAI-compatible endpoint (a fast local model or a smaller hosted model) for pre-screening or fallback. Leave blank if you only use one endpoint.</value>
   </data>
   <data name="AutoMode_EndpointUrl" xml:space="preserve">
-    <value>Chat completions URL</value>
+    <value>Endpoint or base URL</value>
   </data>
   <data name="AutoMode_EndpointModel" xml:space="preserve">
     <value>Model name</value>
