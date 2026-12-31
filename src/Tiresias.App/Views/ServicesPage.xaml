@@ -126,9 +126,13 @@
         <Button Padding="12,6" Margin="8,0,0,0" Content="{l:S Services_Edit}" Command="{Binding EditCommand}" />
         <Button Padding="12,6" Margin="8,0,0,0" Content="{l:S Services_Usage}" Command="{Binding UsageCommand}" />
         <Button Padding="12,6" Margin="8,0,0,0" Content="{l:S Services_Remove}" Command="{Binding RemoveCommand}" />
+        <Button Padding="12,6" Margin="8,0,0,0" Content="{l:S Services_OpenInSsms}" Command="{Binding OpenInSsmsCommand}" />
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <TextBlock Text="{Binding Message}" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="0,0,12,0" MaxWidth="420" />
+        <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Visibility="{Binding OffersSsmsDownload, Converter={StaticResource Visible}}">
+          <Hyperlink Command="{Binding GetSsmsCommand}"><Run Text="{l:S Services_GetSsms}" /></Hyperlink>
+        </TextBlock>
       </StackPanel>
     </Grid>
   </Grid>
