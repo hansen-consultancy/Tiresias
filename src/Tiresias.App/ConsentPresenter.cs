@@ -92,6 +92,8 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
         if (SessionLocked?.Invoke() == true)
         {
             var decision = Gate?.Invoke(executable) ?? GateDecision.Ask;
+            if (decision != GateDecision.Ask)
+                App.Refusals.Pulse(ct);
             if (AlertTriggers.Consent(decision, sessionLocked: true) is { } alert)
                 Alert?.Invoke(alert, new(executable, null), null);
             return false;
@@ -267,6 +269,7 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
                 Alert?.Invoke(alert, asker, names);
             if (decision != GateDecision.Ask)
             {
+                App.Refusals.Pulse(linked.Token);
                 AppLog.Info($"refused without asking ({decision}): {asker.Image ?? "unknown program"}");
                 return ConsentAnswer.Deny;
             }
@@ -277,8 +280,10 @@ sealed class ConsentPresenter(Dispatcher dispatcher) : IUserSecretsConsentPrompt
                 NotMe?.Invoke(asker, view.Heading, names);
                 return ConsentAnswer.Deny;
             }
-            if (choice == ConsentChoice.Deny && (linked.IsCancellationRequested || DateTimeOffset.Now >= deadline))
+            if (choice is ConsentChoice.Deny or ConsentChoice.Dismissed && (linked.IsCancellationRequested || DateTimeOffset.Now >= deadline))
                 throw new OperationCanceledException(linked.Token);
+            if (choice == ConsentChoice.Deny)
+                App.Refusals.Pulse(linked.Token);
             return choice switch
             {
                 ConsentChoice.AllowOnce => ConsentAnswer.AllowOnce,

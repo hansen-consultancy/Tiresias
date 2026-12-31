@@ -103,6 +103,8 @@
           <Button x:Name="AlertsAdd" Content="{l:S Alerts_AddWebhook}" Padding="12,6" Margin="8,0,0,0" Click="OnAlertAdd" />
           <Button x:Name="AlertsAddLcdHub" Content="{l:S Alerts_AddLcdHub}" Padding="12,6" Margin="8,0,0,0" Click="OnAlertAdd" />
         </StackPanel>
+        <CheckBox x:Name="LocalRefusals" Content="{l:S Alerts_LocalRefusals}" Click="OnLocalRefusals" />
+        <TextBlock Text="{l:S Alerts_LocalRefusalsNote}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
       </StackPanel>
     </Border>
     <!-- The optional admin tier (docs/admin-tier.md): its state, and set up, update or remove, each behind a UAC prompt. -->

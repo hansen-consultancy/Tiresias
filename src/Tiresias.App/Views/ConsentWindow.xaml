@@ -54,7 +54,7 @@
         </StackPanel>
       </Button>
       <!-- Deny is the cancel button (Esc, closing the window) and nothing is the default: Enter never approves by accident. -->
-      <Button x:Name="DenyButton" Style="{StaticResource Choice}" IsCancel="True" Click="OnDeny">
+      <Button x:Name="DenyButton" Style="{StaticResource Choice}" Click="OnDeny">
         <StackPanel>
           <TextBlock Text="{l:S Consent_Deny}" FontWeight="SemiBold" />
           <TextBlock Text="{l:S Consent_Deny_Says}" Style="{StaticResource ChoiceSays}" />

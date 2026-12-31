@@ -5,6 +5,23 @@ serious event when you aren't looking at the app: a push to your phone through
 [ntfy](https://ntfy.sh), a line on a [LcdHub](https://github.com/stevehansen/LcdHub) screen beside
 the machine, or a JSON POST to a webhook of your choice.
 
+## Local refusal signal
+
+In **About → Alerts**, enable **Signal refusals to local apps until Tiresias quits**.
+Unlock first if asked. This is off at every start and unavailable in demo mode.
+It sends a pulse when you choose **Deny**, a program hits a block or lockdown,
+Guardian refuses, or an automatic decision refuses a request that needs a person
+while the session is locked. Closing the prompt, Escape, cancellation and timeout
+stay silent. The existing alert destinations and their deduplication are unchanged.
+
+A local display can create a Windows semaphore named `Tiresias.Refusal.v1`
+with initial count zero, maximum three, and both `CurrentUserOnly` and
+`CurrentSessionOnly` set. Tiresias tries to open and release it once per refusal.
+An absent or full display misses the pulse. There is no payload or history.
+Any process in the same user session can detect, consume or imitate pulses.
+Use them only for decoration. Keep relying on Activity and the configured
+alerts for review.
+
 ## The problem
 
 A tripped decoy, a blocked program asking again, or a trust chain that failed verification shows

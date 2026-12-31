@@ -48,6 +48,14 @@ sealed class ProgramGuard
 
     public async Task<ReleasePolicy> CheckAsync(string? program, CancellationToken ct)
     {
+        var policy = await ReadAsync(program, ct);
+        App.Refusals.Policy(policy, ct);
+        return policy;
+    }
+
+    // A background session-grant refresh is not a request for access.
+    public async Task<ReleasePolicy> ReadAsync(string? program, CancellationToken ct)
+    {
         var policy = await AdminProgramBlocks.CheckAsync(program, ct);
         if (policy.Refusal is not null)
             return policy;

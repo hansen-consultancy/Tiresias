@@ -3195,6 +3195,12 @@ Close them, then choose the update in the tray menu again.</value>
   <data name="Alerts_NtfyTokenBad" xml:space="preserve">
     <value>The token can't hold spaces or line breaks.</value>
   </data>
+  <data name="Alerts_LocalRefusals" xml:space="preserve">
+    <value>Signal refusals to local apps until Tiresias quits</value>
+  </data>
+  <data name="Alerts_LocalRefusalsNote" xml:space="preserve">
+    <value>Apps running as you in this Windows session can tell when you choose Deny or Tiresias blocks a request. The signal carries no request details.</value>
+  </data>
   <data name="Alerts_AddLcdHub" xml:space="preserve">
     <value>Add LcdHub…</value>
   </data>
