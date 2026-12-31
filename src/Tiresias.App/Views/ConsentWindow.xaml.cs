@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.ComponentModel;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -24,7 +25,7 @@ public sealed record ConsentView(string Heading, string? Program, string ListLab
             Command: commandLine is { Count: > 0 } ? string.Join(' ', commandLine.Select(arg => JsonSerializer.Serialize(arg))) : null);
 }
 
-/// <summary>The button the user pressed; closing, timing out or locking counts as <see cref="Deny"/>.</summary>
+/// <summary>Both Deny and Dismissed refuse access. Only Deny is an explicit choice.</summary>
 public enum ConsentChoice
 {
     Deny,
@@ -32,6 +33,7 @@ public enum ConsentChoice
     AllowForSession,
     /// <summary>"This wasn't me": deny, lock, and block the program.</summary>
     NotMe,
+    Dismissed,
 }
 
 /// <summary>
@@ -114,7 +116,7 @@ public partial class ConsentWindow : Window
     public static Task<ConsentChoice> AskAsync(ConsentView view, TimeSpan timeout, int waiting, CancellationToken ct)
     {
         var window = new ConsentWindow(view, timeout, waiting);
-        var registration = ct.Register(() => window.Dispatcher.BeginInvoke(() => window.Finish(ConsentChoice.Deny)));
+        var registration = ct.Register(() => window.Dispatcher.BeginInvoke(() => window.Finish(ConsentChoice.Dismissed)));
         window.answer.Task.ContinueWith(_ => registration.Dispose(), TaskScheduler.Default);
         window.Show();
         window.Activate();
@@ -136,7 +138,7 @@ public partial class ConsentWindow : Window
         var left = deadline - DateTimeOffset.Now;
         if (left <= TimeSpan.Zero)
         {
-            Finish(ConsentChoice.Deny);
+            Finish(ConsentChoice.Dismissed);
             return;
         }
         Countdown.Text = Text.Format("Consent_Countdown", $"{(int)left.TotalMinutes}:{left.Seconds:00}");
@@ -159,9 +161,20 @@ public partial class ConsentWindow : Window
 
     void OnNotMe(object sender, RoutedEventArgs e) => Finish(ConsentChoice.NotMe);
 
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Finish(ConsentChoice.Dismissed);
+        }
+        else
+            base.OnPreviewKeyDown(e);
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
-        answer.TrySetResult(ConsentChoice.Deny);
+        answer.TrySetResult(ConsentChoice.Dismissed);
         settle.Stop();
         tick.Stop();
         base.OnClosing(e);

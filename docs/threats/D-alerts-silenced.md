@@ -14,6 +14,10 @@ running as the user can end the app, block its traffic with a per-user proxy set
 `LcdHub` pipe name, or flood low-severity events to drain the rate limits, and then trip a decoy
 unseen.
 
+The opt-in [local refusal signal](../alerts.md#local-refusal-signal) reveals timing to
+other apps running as the same user in the session. They can consume or fake a pulse.
+It provides no evidence of an incident and has no effect on existing alert delivery.
+
 **Today.** Webhook, ntfy and LcdHub are built, and so is the failing-sink check (phase 6): a sink
 whose receiver refuses alerts, or that hasn't delivered for 15 minutes, is a finding on Home and an
 `alerts.failing` alert on every other unmuted sink, whatever its threshold. That catches a blocked
