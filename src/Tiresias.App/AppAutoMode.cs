@@ -260,6 +260,7 @@ internal sealed class AppAutoMode : IDisposable
             }
             if (verdict.Decision == AutoDecision.Deny)
             {
+                App.Refusals.Pulse(ct);
                 host.RecordAutoMode(false, domain, SummarizeTargets(targets), caller.Program, verdict.Tier, verdict.Reason);
                 if (sessionLocked)
                     RaiseLockedAlert(alerts, caller, alertNames, now);
@@ -269,6 +270,7 @@ internal sealed class AppAutoMode : IDisposable
 
         if (sessionLocked)
         {
+            App.Refusals.Pulse(ct);
             host.RecordAutoMode(false, domain, SummarizeTargets(targets), caller.Program, "locked", "workstation screen is locked and request needed human review");
             RaiseLockedAlert(alerts, caller, alertNames, now);
             return new(true, ConsentAnswer.Deny, Text.Get("AutoMode_LockedWhileAway"));

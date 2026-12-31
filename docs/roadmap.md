@@ -39,6 +39,7 @@ design and issue. A PR that finishes, starts or adds an item edits this page in 
       lastrun from BAM and Prefetch
 - [x] Out-of-band alerts: ntfy, LcdHub and a webhook, public by default ([design](alerts.md), #101),
       every event wired, failing sinks reported, signed webhooks, a heartbeat and an LcdHub alert frame
+- [x] Optional [local refusal signal](alerts.md#local-refusal-signal) for desktop displays
 - [x] Secrets reachable in containers, WSL and VMs from the user's account
       ([design](containers-and-vms.md), #113): what your account can open, devcontainer files and
       forwarding, Docker engine, WSL and Hyper-V contents, and [devcontainers that ask](devcontainers.md)

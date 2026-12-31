@@ -46,6 +46,7 @@
   <!-- The desktop app is Windows-only, so its pure decisions are compiled in here rather than referenced. -->
   <ItemGroup>
     <Compile Include="..\Tiresias.App\Logic\**\*.cs" Link="AppLogic\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Tiresias.App\RefusalSignal.cs" Link="AppLogic\RefusalSignal.cs" />
     <Compile Include="..\Tiresias.Admin\PipeCallerIdentity.cs" Link="Admin\PipeCallerIdentity.cs" />
     <Compile Include="..\Tiresias.Agent\WindowsSessionAccount.cs" Link="Agent\WindowsSessionAccount.cs" />
     <Compile Include="..\Tiresias.Admin\DecoyHold.cs" Link="Admin\DecoyHold.cs" />

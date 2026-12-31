@@ -150,12 +150,23 @@ public partial class AboutPage : UserControl
 
     void ShowAlerts()
     {
+        LocalRefusals.IsChecked = App.Refusals.Enabled;
+        LocalRefusals.IsEnabled = !DemoMode.On;
         var alerts = App.Current.Alerts;
         var config = alerts.Center.Config;
         AlertsText.Text = Text.Of(AlertsCard.Describe(alerts.Opened, config));
         AlertSinks.ItemsSource = AlertsCard.Rows(config, AppAlerts.Narrowing, alerts.Center.Sender.IsStopped)
             .Select(r => new AlertRow(r.Id, Text.Of(r.Detail), Text.Get(r.Muted ? "Alerts_Unmute" : "Alerts_Mute"))).ToList();
         AlertsAddLcdHub.Visibility = AlertsCard.HasLcdHub(config?.Live(AppAlerts.Narrowing)) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    async void OnLocalRefusals(object sender, RoutedEventArgs e)
+    {
+        var enable = LocalRefusals.IsChecked == true;
+        LocalRefusals.IsEnabled = false;
+        App.Refusals.Enabled = enable && !DemoMode.On && (App.Current.Host.Keys.IsUnlocked ||
+            (await App.Current.UnlockAsync(PromptReason.Alerts, interactive: true)).Ok);
+        ShowAlerts();
     }
 
     async void OnAlertAdd(object sender, RoutedEventArgs e)

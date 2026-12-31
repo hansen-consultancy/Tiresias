@@ -23,6 +23,8 @@ namespace Tiresias.App;
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "WPF never disposes the Application; Quit disposes these in order (the lease ends before the pipes close).")]
 public partial class App : Application
 {
+    internal static RefusalSignal Refusals { get; } = new("Tiresias.Refusal.v1");
+
     readonly CancellationTokenSource stop = new();
     Mutex? instance;
     ConsentPresenter? consent;
@@ -148,7 +150,7 @@ public partial class App : Application
         };
         consent.RememberSession = req => _ = Task.Run(async () =>
         {
-            var policy = await guard.CheckAsync(req.Executable, CancellationToken.None);
+            var policy = await guard.ReadAsync(req.Executable, CancellationToken.None);
             if (policy.Refusal is not null)
                 return;
             var caller = ProcessTree.ResolveCaller(req.ProcessId, req.Executable);

@@ -15,6 +15,8 @@ its section below.
   `--ceiling` names a wider grant. SSMS takes no password on its command line, so the password goes
   to the clipboard for 45 s, kept out of clipboard history and sync, and is cleared sooner when you
   lock or press Ctrl+C. Don't tick SSMS's **Remember password**.
+- In **About → Alerts** you can let a local display react when you choose **Deny** or a
+  program is blocked. The signal carries no request details and turns off when the app quits.
 - **`tir solo service update`** refreshes an installed `Tiresias` solo broker Windows service's
   binaries in place as administrator, keeping its identity, trust chain, rollback marks and audit
   log intact. [The solo broker as a Windows service](docs/broker-service.md)
