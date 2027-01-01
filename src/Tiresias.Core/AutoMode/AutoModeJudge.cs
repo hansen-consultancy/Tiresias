@@ -389,6 +389,14 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
 {
     const int MaxResponseBytes = 128 * 1024;
 
+    // Each streamed token arrives in its own few-hundred-byte JSON chunk.
+    const int MaxStreamedBytes = 8 * 1024 * 1024;
+
+    // An analysis reads a long prompt and nobody waits on it to grant access, so the endpoint's timeout,
+    // sized for consent verdicts, is only a lower bound on how long the endpoint may stay silent.
+    static readonly TimeSpan AnalysisSilence = TimeSpan.FromSeconds(120);
+    static readonly TimeSpan AnalysisLimit = TimeSpan.FromMinutes(10);
+
     readonly HttpClient client;
     readonly TimeProvider time;
 
@@ -532,7 +540,7 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
         foreach (var endpoint in endpoints)
         {
             var start = time.GetTimestamp();
-            var (content, error, _) = await CompleteChatAsync(endpoint, systemPrompt, userPrompt, maxTokens: 1400, ct);
+            var (content, error, _) = await CompleteChatAsync(endpoint, systemPrompt, userPrompt, maxTokens: 1400, ct, stream: true);
             var elapsed = time.GetElapsedTime(start);
             if (content is not null)
                 return AiSecurityAnalyst.ParseReport(content, $"{endpoint.Tier}({endpoint.Model})", elapsed, signals);
@@ -547,8 +555,12 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
         return content is null ? (null, error) : (AutoModePlanner.ParseVerdict(content, $"{endpoint.Tier}({endpoint.Model})"), null);
     }
 
+    /// <param name="stream">
+    /// Asks for the reply as server-sent events, which keeps proxies that cut off silent requests (Cloudflare
+    /// after 100 seconds) from ending a long one. The time limit then applies to silence, not to the whole reply.
+    /// </param>
     internal async Task<(string? Content, string? Error, int? StatusCode)> CompleteChatAsync(
-        AutoModeEndpoint endpoint, string systemPrompt, string userPrompt, int maxTokens, CancellationToken ct)
+        AutoModeEndpoint endpoint, string systemPrompt, string userPrompt, int maxTokens, CancellationToken ct, bool stream = false)
     {
         if (AutoModeRules.Check(endpoint) is var problem and not AutoEndpointProblem.None)
             return (null, problem.ToString(), null);
@@ -562,6 +574,8 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
                 new JsonObject { ["role"] = "system", ["content"] = systemPrompt },
                 new JsonObject { ["role"] = "user", ["content"] = userPrompt }),
         };
+        if (stream)
+            body["stream"] = true;
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, AutoModeRules.ResolveChatCompletionsUri(endpoint.Url))
         {
@@ -574,8 +588,12 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
             if (!httpRequest.Headers.TryAddWithoutValidation(name, value))
                 httpRequest.Content.Headers.TryAddWithoutValidation(name, value);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(endpoint.TimeoutSeconds));
+        var patience = TimeSpan.FromSeconds(endpoint.TimeoutSeconds);
+        if (stream && patience < AnalysisSilence)
+            patience = AnalysisSilence;
+        using var limit = new CancellationTokenSource(stream ? AnalysisLimit : patience);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        timeout.CancelAfter(patience);
         try
         {
             using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
@@ -583,17 +601,23 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
             if (code is < 200 or >= 300)
                 return (null, $"HTTP {code}", code);
 
-            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-            var buffer = new byte[MaxResponseBytes];
-            var total = 0;
-            while (total < buffer.Length)
+            // A server may ignore "stream" and answer with one JSON document.
+            var streamed = response.Content.Headers.ContentType?.MediaType == "text/event-stream";
+            var maxBytes = streamed ? MaxStreamedBytes : MaxResponseBytes;
+            await using var reply = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using var received = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            while (received.Length < maxBytes)
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), timeout.Token);
+                var read = await reply.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, maxBytes - received.Length)), timeout.Token);
                 if (read == 0)
                     break;
-                total += read;
+                received.Write(buffer, 0, read);
+                if (stream)
+                    timeout.CancelAfter(patience);
             }
-            var content = ExtractAssistantContent(buffer.AsSpan(0, total));
+            var bytes = received.GetBuffer().AsSpan(0, (int)received.Length);
+            var content = streamed ? ExtractStreamedContent(bytes) : ExtractAssistantContent(bytes);
             return content is null ? (null, "Unrecognised chat completion payload", code) : (content, null, code);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -604,6 +628,42 @@ public sealed class HttpAutoModeJudge : IAutoModeJudge, IDisposable
         {
             // Never log e.Message: HttpRequestException can quote the endpoint URL.
             return (null, e.GetType().Name, null);
+        }
+    }
+
+    /// <summary>Joins the content deltas of a server-sent event reply; null when it carries an error or no choices at all.</summary>
+    static string? ExtractStreamedContent(ReadOnlySpan<byte> utf8Events)
+    {
+        var content = new StringBuilder();
+        var recognised = false;
+        try
+        {
+            foreach (var line in Encoding.UTF8.GetString(utf8Events).AsSpan().EnumerateLines())
+            {
+                if (!line.StartsWith("data:", StringComparison.Ordinal))
+                    continue;
+                var data = line["data:".Length..].Trim();
+                if (data.IsEmpty)
+                    continue;
+                if (data.SequenceEqual("[DONE]"))
+                    break;
+                using var doc = JsonDocument.Parse(data.ToString());
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object || (root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null))
+                    return null;
+                // The usage chunk has an empty choices array.
+                if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
+                    continue;
+                recognised = true;
+                if (choices[0].TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object
+                    && delta.TryGetProperty("content", out var text) && text.ValueKind == JsonValueKind.String)
+                    content.Append(text.GetString());
+            }
+            return recognised ? content.ToString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

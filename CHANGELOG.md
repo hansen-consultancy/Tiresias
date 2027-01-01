@@ -18,6 +18,10 @@ its section below.
 
 ### Fixed
 
+- **Detect anomalies (AI) and Analyze with AI no longer fail with `Timeout` on slower models.** They
+  now stream the reply and wait up to two minutes for the endpoint to send something, instead of
+  stopping after its timeout (20 seconds by default), which now applies to approvals and endpoint tests
+  only. Streaming also avoids the 100-second limit of an endpoint behind a Cloudflare tunnel.
 - **OpenAI-compatible AI endpoints now accept base URLs as well as full `/chat/completions` URLs**,
   and **Configure...** stays visible inside the AI analysis window so a mistyped endpoint, model or
   key can be corrected right away. Entering `https://api.example.com/v1`,
