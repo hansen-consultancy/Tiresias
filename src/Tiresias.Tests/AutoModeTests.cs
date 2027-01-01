@@ -459,6 +459,64 @@ public class AutoModeTests
         Assert.That(backgroundTray.Headline.Key, Is.EqualTo("Tray_UnlockedContinuous"));
     }
 
+    [Test]
+    public async Task Analysis_streams_and_outlives_the_endpoint_timeout_that_still_bounds_verdicts()
+    {
+        var bodies = new List<string>();
+        using var judge = new HttpAutoModeJudge(new SlowStreamHandler(TimeSpan.FromSeconds(3), bodies, """
+            : keep-alive
+
+            data: {"choices":[{"delta":{"role":"assistant","content":null}}]}
+
+            data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}
+
+            data: {"choices":[{"delta":{"content":"{\"summary\":\"All "}}]}
+
+            data: {"choices":[{"delta":{"content":"quiet.\",\"findings\":[]}"},"finish_reason":"stop"}]}
+
+            data: {"choices":[],"usage":{"total_tokens":9}}
+
+            data: [DONE]
+
+            """), TimeProvider.System);
+        var endpoint = new AutoModeEndpoint("primary", new Uri("https://api.example.com/v1"), "glm-5.3", timeoutSeconds: 2);
+        var config = new AutoModeConfig(Primary: endpoint, AllowAnomalyAnalysis: true);
+
+        var report = await judge.AnalyzeAnomaliesAsync(new([], [], DateTimeOffset.UnixEpoch), config, CancellationToken.None);
+        Assert.That(report.Summary, Is.EqualTo("All quiet."));
+        Assert.That((bool?)JsonNode.Parse(bodies[0])!["stream"], Is.True);
+
+        var check = await judge.TestEndpointAsync(endpoint, CancellationToken.None);
+        Assert.That((check.Ok, check.Summary), Is.EqualTo((false, "Timeout")));
+        Assert.That(JsonNode.Parse(bodies[1])!["stream"], Is.Null);
+    }
+
+    [Test]
+    public void Analysis_reports_an_error_sent_inside_the_stream()
+    {
+        using var judge = new HttpAutoModeJudge(new SlowStreamHandler(TimeSpan.Zero, [], """
+            data: {"choices":[{"delta":{"content":"{"}}]}
+
+            data: {"error":{"message":"overloaded"}}
+
+            """), TimeProvider.System);
+        var config = new AutoModeConfig(
+            Primary: new AutoModeEndpoint("primary", new Uri("https://api.example.com/v1"), "glm-5.3"), AllowAnomalyAnalysis: true);
+
+        Assert.That(async () => await judge.AnalyzeAnomaliesAsync(new([], [], DateTimeOffset.UnixEpoch), config, CancellationToken.None),
+            Throws.InvalidOperationException.With.Message.Contains("Unrecognised chat completion payload"));
+    }
+
+    sealed class SlowStreamHandler(TimeSpan delay, List<string> bodies, string events) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            bodies.Add(await request.Content!.ReadAsStringAsync(ct));
+            await Task.Delay(delay, ct);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(events, Encoding.UTF8, "text/event-stream") };
+        }
+    }
+
     sealed class FakeChatHandler(Func<HttpRequestMessage, string, string> respond) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

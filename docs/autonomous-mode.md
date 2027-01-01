@@ -42,6 +42,11 @@ AI** (or `tir auto set`), you can connect **any OpenAI-compatible `/v1/chat/comp
 You can configure **one primary endpoint** alone, or add an **optional secondary/fast endpoint** for
 low-latency routine pre-screening or offline fallback.
 
+An endpoint's timeout (20 seconds for the primary, 10 for the fast one, by default) limits a whole
+approval verdict. The on-demand analyses stream their reply instead: they stop after 120 seconds of
+silence (or the endpoint's timeout, if longer) or 10 minutes in total, so a slow model behind a proxy that cuts off silent
+requests, such as a Cloudflare tunnel, can still finish.
+
 ### Privacy & hard security guardrails
 
 - **Never a secret value:** Secret values, placeholder tokens and key material have no field in any
